@@ -13,10 +13,17 @@ enum OpticalBenchMetrics {
     static let value: CGFloat = 58
     static let quality: CGFloat = 66
     static let chevron: CGFloat = 20
-    static let lineHeight: CGFloat = 44
 
-    static let crystalRadius: CGFloat = 27
-    static var crystalX: CGFloat { horizontalPadding + 60 }
+    static let minimumLineHeight: CGFloat = 44
+    static let maximumLineHeight: CGFloat = 116
+    /// 采样光子从晶核飞到落点所需时间。
+    static let flightDuration: TimeInterval = 0.62
+
+    /// 晶核随分光台高度缩放，窗口越高，晶体越大。
+    static func crystalRadius(benchHeight: CGFloat) -> CGFloat {
+        min(46, max(27, benchHeight * 0.085))
+    }
+    static var crystalX: CGFloat { horizontalPadding + 66 }
     /// 丝绸光轨的终点：站点图标左缘。
     static var laneStartX: CGFloat { horizontalPadding + prismZone + spacing - 3 }
     /// 采样轴起点：站点名称之后。
@@ -102,6 +109,7 @@ final class OpticalBenchKinematics {
         let born: TimeInterval
         var scale = SpringValue(0)
         var isDying = false
+        var hasLanded = false
     }
 
     struct Lane {
@@ -143,6 +151,10 @@ final class OpticalBenchKinematics {
     private var flash = SpringValue(0)
     private var upper = SpringValue(300)
     private var angle: Double = 0
+    /// 每次发射采样光子时晶核向外扩散的波前：(时间, 光轨序号)。
+    private var wavefronts: [(time: TimeInterval, lane: Int)] = []
+    private var completedAt: TimeInterval?
+    private var lastPhase: NetworkTestViewModel.Phase?
 
     func frame(at time: TimeInterval, input: OpticalBenchInput) -> OpticalBenchFrame {
         let dt = min(max(time - (lastTime ?? time), 0), 1.0 / 20.0)
@@ -165,11 +177,16 @@ final class OpticalBenchKinematics {
         }
         completion.target = input.phase == .completed ? 1 : 0
         upper.target = input.upperBound
+        if input.phase != lastPhase {
+            completedAt = input.phase == .completed && lastPhase != nil ? time : nil
+            lastPhase = input.phase
+        }
+        wavefronts.removeAll { time - $0.time > 1.6 }
 
         let liveIDs = Set(input.lanes.map(\.id))
         lanes = lanes.filter { liveIDs.contains($0.key) }
 
-        for lane in input.lanes {
+        for (laneIndex, lane) in input.lanes.enumerated() {
             var state = lanes[lane.id] ?? Lane(y: SpringValue(Double(lane.centerY ?? 0)))
             if let y = lane.centerY {
                 if state.y.value == 0 { state.y = SpringValue(Double(y)) }
@@ -191,10 +208,22 @@ final class OpticalBenchKinematics {
                     milliseconds: sample.succeeded ? sample.milliseconds : nil,
                     born: time
                 )
-                bead.scale.target = 1
+                // 光子先从晶核出发，沿丝绸光轨飞向落点；落地后才绽放。
+                if input.reduceMotion {
+                    bead.hasLanded = true
+                    bead.scale.target = 1
+                }
                 state.beads[sample.round] = bead
-                state.energy.velocity += 5.5
+                state.energy.velocity += 3
                 flash.velocity += 3.2
+                if !input.reduceMotion { wavefronts.append((time, laneIndex)) }
+            }
+            for (round, var bead) in state.beads where !bead.hasLanded && !bead.isDying
+                && time - bead.born >= (bead.milliseconds == nil ? 0.25 : OpticalBenchMetrics.flightDuration) {
+                bead.hasLanded = true
+                bead.scale.target = 1
+                state.beads[round] = bead
+                state.energy.velocity += 4
             }
             for (round, var bead) in state.beads where !rounds.contains(round) && !bead.isDying {
                 bead.isDying = true
@@ -278,7 +307,7 @@ final class OpticalBenchKinematics {
                 isSelected: lane.isSelected,
                 beads: state.beads.values
                     .sorted { $0.round < $1.round }
-                    .map { .init(milliseconds: $0.milliseconds, scale: $0.scale.value, age: time - $0.born) }
+                    .map { .init(milliseconds: $0.milliseconds, scale: $0.scale.value, age: time - $0.born, hasLanded: $0.hasLanded) }
             )
         }
         return OpticalBenchFrame(
@@ -289,7 +318,9 @@ final class OpticalBenchKinematics {
             angle: input.reduceMotion ? 0.35 : angle,
             flash: flash.value,
             upperBound: max(upper.value, 1),
-            lanes: laneFrames
+            lanes: laneFrames,
+            wavefronts: input.reduceMotion ? [] : wavefronts.map { .init(age: time - $0.time, lane: $0.lane) },
+            completionAge: input.reduceMotion ? nil : completedAt.map { time - $0 }
         )
     }
 }
@@ -300,7 +331,14 @@ struct OpticalBenchFrame: Sendable {
     struct Bead: Sendable {
         let milliseconds: Double?
         let scale: Double
+        /// 自发射起经过的时间（含飞行）。
         let age: TimeInterval
+        let hasLanded: Bool
+    }
+
+    struct Wavefront: Sendable {
+        let age: TimeInterval
+        let lane: Int
     }
 
     struct Lane: Sendable {
@@ -327,6 +365,8 @@ struct OpticalBenchFrame: Sendable {
     let flash: Double
     let upperBound: Double
     let lanes: [Lane]
+    let wavefronts: [Wavefront]
+    let completionAge: TimeInterval?
 }
 
 // MARK: - 渲染
@@ -349,71 +389,164 @@ enum OpticalBenchRenderer {
 
         var glowBlend: GraphicsContext.BlendMode { isDark ? .plusLighter : .normal }
         var core: Color { isDark ? .white : Color(white: 0.16) }
+        /// 浅色背景上白色光点不可见，改用强调色。
+        var spark: Color { isDark ? .white : accent }
+    }
+
+    /// 一帧内不变的几何：晶核位置、采样轴范围与光轨路径。
+    struct Geometry {
+        let size: CGSize
+        let crystal: CGPoint
+        let radius: CGFloat
+        let trackStart: CGFloat
+        let trackEnd: CGFloat
+        let laneSpacing: CGFloat
+        let upperBound: Double
+        let time: TimeInterval
+
+        init(frame: OpticalBenchFrame, size: CGSize) {
+            self.size = size
+            let ys = frame.lanes.map(\.y)
+            let centerY = ys.isEmpty ? size.height / 2 : ys.reduce(0, +) / CGFloat(ys.count)
+            let crystalRadius = OpticalBenchMetrics.crystalRadius(benchHeight: size.height)
+            crystal = CGPoint(x: OpticalBenchMetrics.crystalX, y: centerY)
+            radius = crystalRadius * CGFloat(1 + 0.05 * max(frame.flash, 0))
+            trackStart = OpticalBenchMetrics.trackStartX
+            trackEnd = max(trackStart + 40, size.width - OpticalBenchMetrics.trailingReserve)
+            if let low = ys.min(), let high = ys.max(), ys.count > 1 {
+                laneSpacing = (high - low) / CGFloat(ys.count - 1)
+            } else {
+                laneSpacing = OpticalBenchMetrics.minimumLineHeight
+            }
+            upperBound = frame.upperBound
+            time = frame.time
+        }
+
+        func x(_ milliseconds: Double) -> CGFloat {
+            trackStart + CGFloat(min(1, max(0, milliseconds / upperBound))) * (trackEnd - trackStart)
+        }
+
+        func silk(_ lane: OpticalBenchFrame.Lane, strand: Double = 0) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
+            let fan = (CGFloat(lane.index) - CGFloat(lane.count - 1) / 2) * radius * 0.12
+            let start = CGPoint(x: crystal.x + radius * 0.78, y: crystal.y + fan)
+            let end = CGPoint(x: OpticalBenchMetrics.laneStartX, y: lane.y)
+            let dx = end.x - start.x
+            let sway = 2.2 + 2.8 * min(lane.energy, 1.2)
+            let phase = Double(lane.index) * 0.9 + strand * 0.7
+            let c1 = CGPoint(
+                x: start.x + dx * 0.52,
+                y: start.y + CGFloat(strand) * sway + CGFloat(sin(time * 1.3 + phase)) * sway
+            )
+            let c2 = CGPoint(
+                x: end.x - dx * 0.52,
+                y: end.y - CGFloat(strand) * sway + CGFloat(cos(time * 1.05 + phase)) * sway
+            )
+            return (start, c1, c2, end)
+        }
+
+        func silkPoint(_ lane: OpticalBenchFrame.Lane, _ t: Double) -> CGPoint {
+            let (p0, c1, c2, p3) = silk(lane)
+            let t = CGFloat(min(1, max(0, t)))
+            let m = 1 - t
+            return CGPoint(
+                x: m * m * m * p0.x + 3 * m * m * t * c1.x + 3 * m * t * t * c2.x + t * t * t * p3.x,
+                y: m * m * m * p0.y + 3 * m * m * t * c1.y + 3 * m * t * t * c2.y + t * t * t * p3.y
+            )
+        }
+
+        /// 晶核 → 丝绸光轨 → 采样轴上的 `reachX`，u ∈ 0…1。
+        func route(_ lane: OpticalBenchFrame.Lane, _ u: Double, reachX: CGFloat) -> CGPoint {
+            let silkShare = 0.5
+            if u <= silkShare { return silkPoint(lane, u / silkShare) }
+            let t = CGFloat((u - silkShare) / (1 - silkShare))
+            let startX = OpticalBenchMetrics.laneStartX
+            return CGPoint(x: startX + (reachX - startX) * t, y: lane.y)
+        }
     }
 
     static func draw(_ frame: OpticalBenchFrame, palette: Palette, in context: inout GraphicsContext, size: CGSize) {
-        let centerY = frame.lanes.isEmpty
-            ? size.height / 2
-            : frame.lanes.map(\.y).reduce(0, +) / CGFloat(frame.lanes.count)
-        let crystal = CGPoint(x: OpticalBenchMetrics.crystalX, y: centerY)
-        let trackStart = OpticalBenchMetrics.trackStartX
-        let trackEnd = max(trackStart + 40, size.width - OpticalBenchMetrics.trailingReserve)
+        let geometry = Geometry(frame: frame, size: size)
 
-        func x(_ milliseconds: Double) -> CGFloat {
-            trackStart + CGFloat(min(1, max(0, milliseconds / frame.upperBound))) * (trackEnd - trackStart)
-        }
-
-        drawAmbient(frame, palette: palette, crystal: crystal, in: &context)
-        drawBeam(frame, palette: palette, crystal: crystal, in: &context)
+        drawAmbient(frame, palette: palette, geometry: geometry, in: &context)
+        drawAuras(frame, palette: palette, geometry: geometry, in: &context)
+        drawBeam(frame, palette: palette, geometry: geometry, in: &context)
         for lane in frame.lanes {
-            drawSilk(lane, frame: frame, palette: palette, crystal: crystal, in: &context)
-            drawTrack(lane, palette: palette, from: trackStart, to: trackEnd, in: &context)
+            drawSilk(lane, frame: frame, palette: palette, geometry: geometry, in: &context)
+            drawTrack(lane, palette: palette, geometry: geometry, in: &context)
         }
+        drawWavefronts(frame, palette: palette, geometry: geometry, in: &context)
+        let sweepX = drawCompletionSweep(frame, palette: palette, geometry: geometry, in: &context)
         for lane in frame.lanes {
-            drawBand(lane, palette: palette, x: x, in: &context)
-            drawBeads(lane, palette: palette, x: x, trackEnd: trackEnd, in: &context)
+            drawBand(lane, palette: palette, geometry: geometry, in: &context)
+            drawBeads(lane, frame: frame, palette: palette, geometry: geometry, sweepX: sweepX, in: &context)
             if lane.isActive, frame.animates {
-                drawPacket(lane, frame: frame, palette: palette, crystal: crystal, trackStart: trackStart, x: x, in: &context)
+                drawPacket(lane, frame: frame, palette: palette, geometry: geometry, in: &context)
             }
         }
-        drawCrystal(frame, palette: palette, center: crystal, in: &context)
-        drawScale(frame, palette: palette, trackStart: trackStart, trackEnd: trackEnd, bottom: size.height, in: &context)
+        drawCrystal(frame, palette: palette, geometry: geometry, in: &context)
+        drawScale(frame, geometry: geometry, in: &context)
     }
 
-    // MARK: 环境光
+    private static func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+    }
 
-    private static func drawAmbient(_ frame: OpticalBenchFrame, palette: Palette, crystal: CGPoint, in context: inout GraphicsContext) {
+    private static func easeInOut(_ t: Double) -> Double {
+        let t = min(1, max(0, t))
+        return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+    }
+
+    // MARK: 环境光与光轨光晕
+
+    private static func drawAmbient(_ frame: OpticalBenchFrame, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
         guard palette.isDark else { return }
-        let radius: CGFloat = 150
-        let rect = CGRect(x: crystal.x - radius, y: crystal.y - radius, width: radius * 2, height: radius * 2)
-        let strength = (palette.isDark ? 0.16 : 0.08) * (0.55 + 0.45 * frame.beam)
+        let radius = geometry.radius * 5.5
+        let strength = 0.16 * (0.55 + 0.45 * frame.beam)
         for (color, weight) in [(palette.accent, 1 - frame.completion), (palette.verdict, frame.completion)] where weight > 0.01 {
-            context.fill(
-                Path(ellipseIn: rect),
-                with: .radialGradient(
-                    Gradient(colors: [color.opacity(strength * weight), color.opacity(0)]),
-                    center: crystal,
-                    startRadius: 0,
-                    endRadius: radius
+            context.fill(circle(geometry.crystal, radius), with: .radialGradient(
+                Gradient(colors: [color.opacity(strength * weight), color.opacity(0)]),
+                center: geometry.crystal,
+                startRadius: 0,
+                endRadius: radius
+            ))
+        }
+    }
+
+    /// 每条采样轴背后一抹极淡的色散余晖，随能量呼吸，填充行间留白而不增加线条。
+    private static func drawAuras(_ frame: OpticalBenchFrame, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
+        let height = max(18, geometry.laneSpacing * 0.62)
+        context.drawLayer { layer in
+            layer.blendMode = palette.glowBlend
+            layer.addFilter(.blur(radius: 14))
+            for lane in frame.lanes {
+                let color = palette.lane(lane.index, of: lane.count)
+                let breathe = frame.animates ? 0.85 + 0.15 * sin(frame.time * 0.8 + Double(lane.index) * 1.3) : 1
+                let alpha = (palette.isDark ? 0.10 : 0.07) * (0.35 + 0.65 * min(lane.energy, 1.2)) * breathe
+                let rect = CGRect(
+                    x: OpticalBenchMetrics.laneStartX,
+                    y: lane.y - height / 2,
+                    width: geometry.trackEnd - OpticalBenchMetrics.laneStartX,
+                    height: height
                 )
-            )
+                layer.fill(Path(ellipseIn: rect), with: .linearGradient(
+                    Gradient(colors: [color.opacity(alpha), color.opacity(alpha * 0.5), color.opacity(0)]),
+                    startPoint: CGPoint(x: rect.minX, y: rect.midY),
+                    endPoint: CGPoint(x: rect.maxX, y: rect.midY)
+                ))
+            }
         }
     }
 
     // MARK: 准直入射光
 
-    private static func drawBeam(_ frame: OpticalBenchFrame, palette: Palette, crystal: CGPoint, in context: inout GraphicsContext) {
+    private static func drawBeam(_ frame: OpticalBenchFrame, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
+        let crystal = geometry.crystal
         let start = CGPoint(x: 0, y: crystal.y)
-        let end = CGPoint(x: crystal.x - OpticalBenchMetrics.crystalRadius * 0.86, y: crystal.y)
+        let end = CGPoint(x: crystal.x - geometry.radius * 0.86, y: crystal.y)
         var line = Path()
         line.move(to: start)
         line.addLine(to: end)
         let intensity = frame.beam
-        let shading = GraphicsContext.Shading.linearGradient(
-            Gradient(colors: [palette.core.opacity(0), palette.core.opacity(0.75 * intensity)]),
-            startPoint: start,
-            endPoint: end
-        )
 
         context.drawLayer { layer in
             layer.blendMode = palette.glowBlend
@@ -424,33 +557,38 @@ enum OpticalBenchRenderer {
                 endPoint: end
             ), lineWidth: 6)
         }
-        context.stroke(line, with: shading, lineWidth: 1.4)
+        context.stroke(line, with: .linearGradient(
+            Gradient(colors: [palette.core.opacity(0), palette.core.opacity(0.75 * intensity)]),
+            startPoint: start,
+            endPoint: end
+        ), lineWidth: 1.4)
 
-        // 光束内流动的一粒亮斑，表明光正在“射入”。
+        // 光束内一串流动的光子，表明光正在持续射入。
         guard frame.animates else { return }
-        let length = end.x - start.x
-        let travel = (frame.time * (60 + 120 * intensity)).truncatingRemainder(dividingBy: Double(length))
-        let sparkX = start.x + CGFloat(travel)
-        let fade = min(1, Double(sparkX / max(length, 1)) * 1.6)
-        let spark = CGRect(x: sparkX - 9, y: crystal.y - 1.2, width: 18, height: 2.4)
+        let length = Double(end.x - start.x)
         context.drawLayer { layer in
             layer.blendMode = palette.glowBlend
-            layer.addFilter(.blur(radius: 1.5))
-            let sparkColor = palette.isDark ? palette.core : palette.accent
-            layer.fill(Capsule().path(in: spark), with: .color(sparkColor.opacity(0.7 * intensity * fade)))
+            layer.addFilter(.blur(radius: 1.2))
+            for k in 0..<4 {
+                let u = (frame.time * (0.35 + 0.65 * intensity) + Double(k) / 4).truncatingRemainder(dividingBy: 1)
+                let x = start.x + CGFloat(u * length)
+                let alpha = sin(.pi * u) * intensity
+                let rect = CGRect(x: x - 8, y: crystal.y - 1.1, width: 16, height: 2.2)
+                layer.fill(Capsule().path(in: rect), with: .color(palette.spark.opacity(0.75 * alpha)))
+            }
         }
     }
 
     // MARK: 多切面晶核
 
-    private static func drawCrystal(_ frame: OpticalBenchFrame, palette: Palette, center: CGPoint, in context: inout GraphicsContext) {
-        let radius = OpticalBenchMetrics.crystalRadius * CGFloat(1 + 0.05 * max(frame.flash, 0))
-        let glowRect = CGRect(x: center.x - radius * 1.9, y: center.y - radius * 1.9, width: radius * 3.8, height: radius * 3.8)
+    private static func drawCrystal(_ frame: OpticalBenchFrame, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
+        let center = geometry.crystal
+        let radius = geometry.radius
         let glow = (palette.isDark ? 0.42 : 0.22) * (0.5 + 0.5 * frame.beam) + 0.25 * max(frame.flash, 0)
         context.drawLayer { layer in
             layer.blendMode = palette.glowBlend
             for (color, weight) in [(palette.accent, 1 - frame.completion), (palette.verdict, frame.completion)] where weight > 0.01 {
-                layer.fill(Path(ellipseIn: glowRect), with: .radialGradient(
+                layer.fill(circle(center, radius * 1.9), with: .radialGradient(
                     Gradient(colors: [color.opacity(glow * weight), color.opacity(0)]),
                     center: center,
                     startRadius: radius * 0.3,
@@ -478,6 +616,26 @@ enum OpticalBenchRenderer {
             context.fill(facet, with: .color(palette.core.opacity((palette.isDark ? 0.05 : 0.02) + 0.22 * lit * frame.beam)))
         }
 
+        // 晶体内部的折射：入射点到出射扇面的细光，按光轨颜色分开。
+        if let first = frame.lanes.first {
+            let entry = CGPoint(x: center.x - radius * 0.62, y: center.y)
+            context.drawLayer { layer in
+                layer.blendMode = palette.glowBlend
+                for lane in frame.lanes {
+                    let exit = geometry.silk(lane).0
+                    var ray = Path()
+                    ray.move(to: entry)
+                    ray.addLine(to: exit)
+                    let color = palette.lane(lane.index, of: first.count)
+                    layer.stroke(ray, with: .linearGradient(
+                        Gradient(colors: [palette.core.opacity(0.1), color.opacity(0.25 + 0.35 * min(lane.energy, 1))]),
+                        startPoint: entry,
+                        endPoint: exit
+                    ), lineWidth: 0.8)
+                }
+            }
+        }
+
         var outline = Path()
         outline.addLines(vertices)
         outline.closeSubpath()
@@ -499,43 +657,109 @@ enum OpticalBenchRenderer {
         core.closeSubpath()
         context.fill(core, with: .color(palette.core.opacity(0.08 + 0.18 * frame.beam)))
         context.stroke(core, with: .color(palette.core.opacity(0.45)), lineWidth: 0.6)
+
+        // 棱角闪光：转到迎光一侧的顶点会闪出一枚四芒星。
+        context.drawLayer { layer in
+            layer.blendMode = palette.glowBlend
+            for (k, vertex) in vertices.enumerated() {
+                let a = frame.angle + Double(k) * .pi / 3
+                let facing = max(0, cos(a - .pi * 0.82))
+                let glint = pow(facing, 14) * (0.4 + 0.6 * frame.beam) + 0.4 * max(frame.flash, 0) * facing
+                guard glint > 0.04 else { continue }
+                let s = CGFloat(palette.isDark ? 4 + 7 * glint : 3 + 4 * glint)
+                var star = Path()
+                star.move(to: CGPoint(x: vertex.x - s, y: vertex.y))
+                star.addLine(to: CGPoint(x: vertex.x + s, y: vertex.y))
+                star.move(to: CGPoint(x: vertex.x, y: vertex.y - s))
+                star.addLine(to: CGPoint(x: vertex.x, y: vertex.y + s))
+                layer.stroke(star, with: .color(palette.spark.opacity((palette.isDark ? 0.8 : 0.45) * min(glint, 1))), lineWidth: 0.8)
+                layer.fill(circle(vertex, 1.6), with: .color(palette.spark.opacity(min(glint, 1))))
+            }
+        }
+    }
+
+    // MARK: 波前与完成扫描
+
+    /// 每发射一枚采样光子，晶核向外扩散一圈对应光轨颜色的波前。
+    private static func drawWavefronts(_ frame: OpticalBenchFrame, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
+        guard let count = frame.lanes.first?.count else { return }
+        for wave in frame.wavefronts where wave.age >= 0 && wave.age < 1.4 {
+            let t = wave.age / 1.4
+            let r = geometry.radius * CGFloat(1 + 2.8 * (1 - pow(1 - t, 3)))
+            let alpha = pow(1 - t, 2) * (palette.isDark ? 0.55 : 0.45)
+            var ring = Path()
+            ring.addEllipse(in: CGRect(x: geometry.crystal.x - r, y: geometry.crystal.y - r * 0.9, width: r * 2, height: r * 1.8))
+            context.stroke(ring, with: .color(palette.lane(wave.lane, of: count).opacity(alpha)), lineWidth: 1.4 * (1 - t) + 0.4)
+        }
+    }
+
+    /// 测试完成时，一道结论色的光幕从左到右扫过所有采样轴，晶核同时放出一圈结论色光环。
+    /// 返回光幕当前横坐标，用于让经过的光珠闪亮。
+    private static func drawCompletionSweep(
+        _ frame: OpticalBenchFrame,
+        palette: Palette,
+        geometry: Geometry,
+        in context: inout GraphicsContext
+    ) -> CGFloat? {
+        guard let age = frame.completionAge, age < 1.6,
+              let top = frame.lanes.map(\.y).min(), let bottom = frame.lanes.map(\.y).max() else { return nil }
+
+        let ringT = min(age / 1.2, 1)
+        if ringT < 1 {
+            let r = geometry.radius * CGFloat(1 + 4 * (1 - pow(1 - ringT, 3)))
+            context.stroke(
+                circle(geometry.crystal, r),
+                with: .color(palette.verdict.opacity(0.6 * pow(1 - ringT, 1.5))),
+                lineWidth: 2 * (1 - ringT) + 0.5
+            )
+        }
+
+        let sweepT = (age - 0.15) / 1.1
+        guard sweepT > 0, sweepT < 1 else { return nil }
+        let x = geometry.trackStart - 30 + (geometry.trackEnd - geometry.trackStart + 60) * CGFloat(easeInOut(sweepT))
+        let fade = sin(.pi * sweepT)
+        let rect = CGRect(
+            x: x - 40,
+            y: top - geometry.laneSpacing * 0.4,
+            width: 80,
+            height: bottom - top + geometry.laneSpacing * 0.8
+        )
+        context.drawLayer { layer in
+            layer.blendMode = palette.glowBlend
+            layer.addFilter(.blur(radius: 10))
+            layer.fill(Path(roundedRect: rect, cornerRadius: 40), with: .linearGradient(
+                Gradient(colors: [
+                    palette.verdict.opacity(0),
+                    palette.verdict.opacity((palette.isDark ? 0.28 : 0.16) * fade),
+                    palette.verdict.opacity(0)
+                ]),
+                startPoint: CGPoint(x: rect.minX, y: rect.midY),
+                endPoint: CGPoint(x: rect.maxX, y: rect.midY)
+            ))
+        }
+        var line = Path()
+        line.move(to: CGPoint(x: x, y: rect.minY + 10))
+        line.addLine(to: CGPoint(x: x, y: rect.maxY - 10))
+        context.stroke(line, with: .linearGradient(
+            Gradient(colors: [palette.verdict.opacity(0), palette.verdict.opacity(0.5 * fade), palette.verdict.opacity(0)]),
+            startPoint: CGPoint(x: x, y: rect.minY),
+            endPoint: CGPoint(x: x, y: rect.maxY)
+        ), lineWidth: 1)
+        return x
     }
 
     // MARK: S 型丝绸光轨
-
-    private static func silkControlPoints(
-        _ lane: OpticalBenchFrame.Lane,
-        crystal: CGPoint,
-        strand: Double,
-        time: TimeInterval
-    ) -> (CGPoint, CGPoint, CGPoint, CGPoint) {
-        let fan = (CGFloat(lane.index) - CGFloat(lane.count - 1) / 2) * 3
-        let start = CGPoint(x: crystal.x + OpticalBenchMetrics.crystalRadius * 0.78, y: crystal.y + fan)
-        let end = CGPoint(x: OpticalBenchMetrics.laneStartX, y: lane.y)
-        let dx = end.x - start.x
-        let sway = 2.2 + 2.6 * min(lane.energy, 1.2)
-        let phase = Double(lane.index) * 0.9 + strand * 0.7
-        let c1 = CGPoint(
-            x: start.x + dx * 0.52,
-            y: start.y + CGFloat(strand) * sway + CGFloat(sin(time * 1.3 + phase)) * sway
-        )
-        let c2 = CGPoint(
-            x: end.x - dx * 0.52,
-            y: end.y - CGFloat(strand) * sway + CGFloat(cos(time * 1.05 + phase)) * sway
-        )
-        return (start, c1, c2, end)
-    }
 
     private static func drawSilk(
         _ lane: OpticalBenchFrame.Lane,
         frame: OpticalBenchFrame,
         palette: Palette,
-        crystal: CGPoint,
+        geometry: Geometry,
         in context: inout GraphicsContext
     ) {
         let color = palette.lane(lane.index, of: lane.count)
         let energy = min(max(lane.energy, 0), 1.4)
-        let (p0, c1, c2, p3) = silkControlPoints(lane, crystal: crystal, strand: 0, time: frame.time)
+        let (p0, c1, c2, p3) = geometry.silk(lane)
         var spine = Path()
         spine.move(to: p0)
         spine.addCurve(to: p3, control1: c1, control2: c2)
@@ -552,7 +776,7 @@ enum OpticalBenchRenderer {
 
         // 三股丝线在两端收拢、中段散开，随时间缓慢起伏。
         for strand in [-1.0, 0.0, 1.0] {
-            let (s0, s1, s2, s3) = silkControlPoints(lane, crystal: crystal, strand: strand, time: frame.time)
+            let (s0, s1, s2, s3) = geometry.silk(lane, strand: strand)
             var path = Path()
             path.move(to: s0)
             path.addCurve(to: s3, control1: s1, control2: s2)
@@ -563,28 +787,50 @@ enum OpticalBenchRenderer {
                 endPoint: s3
             ), lineWidth: strand == 0 ? 1.2 : 0.7)
         }
+
+        // 沿丝线流动的光子：能量越高，数量越多、流速越快。
+        guard frame.animates else { return }
+        let count = 2 + Int((3 * min(energy, 1.2)).rounded())
+        let speed = 0.12 + 0.32 * min(energy, 1.2)
+        context.drawLayer { layer in
+            layer.blendMode = palette.glowBlend
+            for k in 0..<count {
+                let u = (frame.time * speed + Double(k) / Double(count) + Double(lane.index) * 0.17)
+                    .truncatingRemainder(dividingBy: 1)
+                let point = geometry.silkPoint(lane, u)
+                let alpha = sin(.pi * u) * (0.3 + 0.55 * min(energy, 1))
+                let r = 1.3 + CGFloat(0.9 * min(energy, 1))
+                layer.fill(circle(point, r * 3), with: .radialGradient(
+                    Gradient(colors: [color.opacity(0.45 * alpha), color.opacity(0)]),
+                    center: point, startRadius: 0, endRadius: r * 3
+                ))
+                layer.fill(circle(point, r), with: .color((palette.isDark ? Color.white : color).opacity(0.85 * alpha)))
+            }
+        }
     }
 
-    private static func drawTrack(_ lane: OpticalBenchFrame.Lane, palette: Palette, from start: CGFloat, to end: CGFloat, in context: inout GraphicsContext) {
+    private static func drawTrack(_ lane: OpticalBenchFrame.Lane, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
         let color = palette.lane(lane.index, of: lane.count)
+        let start = CGPoint(x: geometry.trackStart, y: lane.y)
+        let end = CGPoint(x: geometry.trackEnd, y: lane.y)
         var line = Path()
-        line.move(to: CGPoint(x: start, y: lane.y))
-        line.addLine(to: CGPoint(x: end, y: lane.y))
+        line.move(to: start)
+        line.addLine(to: end)
         let alpha = (palette.isDark ? 0.14 : 0.18) + 0.12 * min(lane.energy, 1)
         context.stroke(line, with: .linearGradient(
             Gradient(colors: [color.opacity(alpha), color.opacity(alpha * 0.25)]),
-            startPoint: CGPoint(x: start, y: lane.y),
-            endPoint: CGPoint(x: end, y: lane.y)
+            startPoint: start,
+            endPoint: end
         ), lineWidth: 1)
     }
 
     // MARK: 区间光带
 
-    private static func drawBand(_ lane: OpticalBenchFrame.Lane, palette: Palette, x: (Double) -> CGFloat, in context: inout GraphicsContext) {
+    private static func drawBand(_ lane: OpticalBenchFrame.Lane, palette: Palette, geometry: Geometry, in context: inout GraphicsContext) {
         guard lane.bandAlpha > 0.01 else { return }
         let color = palette.lane(lane.index, of: lane.count)
-        let left = x(min(lane.low, lane.high)) - 5
-        let right = x(max(lane.low, lane.high)) + 5
+        let left = geometry.x(min(lane.low, lane.high)) - 5
+        let right = geometry.x(max(lane.low, lane.high)) + 5
         let height: CGFloat = lane.isSelected ? 10 : 8
         let rect = CGRect(x: left, y: lane.y - height / 2, width: max(right - left, height), height: height)
         let alpha = lane.bandAlpha * (lane.isSelected ? 1 : 0.8)
@@ -605,48 +851,66 @@ enum OpticalBenchRenderer {
 
     private static func drawBeads(
         _ lane: OpticalBenchFrame.Lane,
+        frame: OpticalBenchFrame,
         palette: Palette,
-        x: (Double) -> CGFloat,
-        trackEnd: CGFloat,
+        geometry: Geometry,
+        sweepX: CGFloat?,
         in context: inout GraphicsContext
     ) {
         let color = palette.lane(lane.index, of: lane.count)
+        let flight = OpticalBenchMetrics.flightDuration
         for (offset, bead) in lane.beads.enumerated() {
-            let scale = CGFloat(max(bead.scale, 0))
-            guard scale > 0.01 else { continue }
             if let value = bead.milliseconds {
-                let point = CGPoint(x: x(value), y: lane.y)
-                // 绽放涟漪：出生后 0.9 秒内向外扩散并淡出。
-                if bead.age < 0.9 {
-                    let t = bead.age / 0.9
-                    let r = 4 + CGFloat(t) * 20
-                    context.stroke(
-                        Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)),
-                        with: .color(color.opacity(0.55 * (1 - t))),
-                        lineWidth: 1
-                    )
+                let target = CGPoint(x: geometry.x(value), y: lane.y)
+
+                // 飞行中的采样光子：沿丝绸光轨与采样轴飞向落点，带渐隐拖尾。
+                if !bead.hasLanded {
+                    guard frame.animates, bead.age < flight else { continue }
+                    context.drawLayer { layer in
+                        layer.blendMode = palette.glowBlend
+                        for k in stride(from: 5, through: 0, by: -1) {
+                            let u = easeInOut(bead.age / flight - Double(k) * 0.025)
+                            let p = geometry.route(lane, u, reachX: target.x)
+                            let r: CGFloat = k == 0 ? 3.2 : 2.4 - CGFloat(k) * 0.3
+                            layer.fill(circle(p, r), with: .color(color.opacity(k == 0 ? 1 : 0.5 * (1 - Double(k) / 6))))
+                        }
+                        let head = geometry.route(lane, easeInOut(bead.age / flight), reachX: target.x)
+                        layer.fill(circle(head, 9), with: .radialGradient(
+                            Gradient(colors: [color.opacity(0.5), color.opacity(0)]),
+                            center: head, startRadius: 0, endRadius: 9
+                        ))
+                        layer.fill(circle(head, 1.3), with: .color(.white))
+                    }
+                    continue
                 }
-                let halo = 7.5 * scale
+
+                let scale = CGFloat(max(bead.scale, 0))
+                guard scale > 0.01 else { continue }
+                // 落地涟漪：两圈先后扩散并淡出。
+                let landed = bead.age - flight
+                for (delay, reach) in [(0.0, 22.0), (0.14, 34.0)] {
+                    let t = (landed - delay) / 0.9
+                    guard frame.animates, t >= 0, t < 1 else { continue }
+                    let r = 4 + CGFloat(t * reach)
+                    context.stroke(circle(target, r), with: .color(color.opacity(0.55 * (1 - t))), lineWidth: 1)
+                }
+                // 完成扫描经过时，光珠短暂增亮。
+                let swept = sweepX.map { exp(-pow(Double(target.x - $0) / 26, 2)) } ?? 0
+                let halo = (7.5 + 6 * CGFloat(swept)) * scale
                 context.drawLayer { layer in
                     layer.blendMode = palette.glowBlend
-                    layer.fill(
-                        Path(ellipseIn: CGRect(x: point.x - halo, y: point.y - halo, width: halo * 2, height: halo * 2)),
-                        with: .radialGradient(
-                            Gradient(colors: [color.opacity(0.5), color.opacity(0)]),
-                            center: point, startRadius: 0, endRadius: halo
-                        )
-                    )
+                    layer.fill(circle(target, halo), with: .radialGradient(
+                        Gradient(colors: [color.opacity(0.5 + 0.4 * swept), color.opacity(0)]),
+                        center: target, startRadius: 0, endRadius: halo
+                    ))
                 }
-                let r = 3.1 * scale
-                context.fill(Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)), with: .color(color))
-                let c = 1.3 * scale
-                context.fill(
-                    Path(ellipseIn: CGRect(x: point.x - c, y: point.y - c, width: c * 2, height: c * 2)),
-                    with: .color(.white.opacity(0.9))
-                )
+                context.fill(circle(target, 3.1 * scale), with: .color(color))
+                context.fill(circle(target, 1.3 * scale), with: .color(.white.opacity(0.9)))
             } else {
                 // 失败采样：轴末端一枚细小的叉，按出现顺序轻微错开。
-                let center = CGPoint(x: trackEnd - CGFloat(offset) * 9, y: lane.y)
+                let scale = CGFloat(max(bead.scale, 0))
+                guard scale > 0.01 else { continue }
+                let center = CGPoint(x: geometry.trackEnd - CGFloat(offset) * 9, y: lane.y)
                 let s = 3.2 * scale
                 var cross = Path()
                 cross.move(to: CGPoint(x: center.x - s, y: center.y - s))
@@ -658,11 +922,10 @@ enum OpticalBenchRenderer {
         }
 
         guard lane.medianAlpha > 0.01 else { return }
-        let point = CGPoint(x: x(lane.median), y: lane.y)
+        let point = CGPoint(x: geometry.x(lane.median), y: lane.y)
         let r: CGFloat = lane.isSelected ? 6.5 : 5.5
-        let rect = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
-        context.fill(Path(ellipseIn: rect), with: .color(color.opacity(lane.medianAlpha)))
-        context.stroke(Path(ellipseIn: rect), with: .color(.white.opacity(0.92 * lane.medianAlpha)), lineWidth: 1.6)
+        context.fill(circle(point, r), with: .color(color.opacity(lane.medianAlpha)))
+        context.stroke(circle(point, r), with: .color(.white.opacity(0.92 * lane.medianAlpha)), lineWidth: 1.6)
     }
 
     // MARK: 往返探测光包
@@ -683,69 +946,44 @@ enum OpticalBenchRenderer {
         _ lane: OpticalBenchFrame.Lane,
         frame: OpticalBenchFrame,
         palette: Palette,
-        crystal: CGPoint,
-        trackStart: CGFloat,
-        x: (Double) -> CGFloat,
+        geometry: Geometry,
         in context: inout GraphicsContext
     ) {
         let color = palette.lane(lane.index, of: lane.count)
-        let (p0, c1, c2, p3) = silkControlPoints(lane, crystal: crystal, strand: 0, time: frame.time)
-        let reachX = lane.reach.map(x) ?? (trackStart + 140)
-
-        func point(_ u: Double) -> CGPoint {
-            let silkShare = 0.45
-            if u <= silkShare {
-                let t = CGFloat(u / silkShare)
-                let m = 1 - t
-                return CGPoint(
-                    x: m * m * m * p0.x + 3 * m * m * t * c1.x + 3 * m * t * t * c2.x + t * t * t * p3.x,
-                    y: m * m * m * p0.y + 3 * m * m * t * c1.y + 3 * m * t * t * c2.y + t * t * t * p3.y
-                )
-            }
-            let t = CGFloat((u - silkShare) / (1 - silkShare))
-            return CGPoint(x: p3.x + (reachX - p3.x) * t, y: lane.y)
-        }
+        let reachX = lane.reach.map(geometry.x) ?? (geometry.trackStart + 140)
 
         // 带拖尾的彗星光点，沿光轨飞出再返回晶核。
         context.drawLayer { layer in
             layer.blendMode = palette.glowBlend
             for k in stride(from: 6, through: 0, by: -1) {
-                let u = roundTrip(frame.time - Double(k) * 0.022)
-                let p = point(u)
+                let p = geometry.route(lane, roundTrip(frame.time - Double(k) * 0.022), reachX: reachX)
                 let r = k == 0 ? 3.6 : 2.6 - CGFloat(k) * 0.25
                 let alpha = k == 0 ? 1 : 0.5 * (1 - Double(k) / 7)
-                layer.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color.opacity(alpha)))
+                layer.fill(circle(p, r), with: .color(color.opacity(alpha)))
             }
-            let head = point(roundTrip(frame.time))
-            layer.fill(
-                Path(ellipseIn: CGRect(x: head.x - 10, y: head.y - 10, width: 20, height: 20)),
-                with: .radialGradient(Gradient(colors: [color.opacity(0.55), color.opacity(0)]), center: head, startRadius: 0, endRadius: 10)
-            )
-            layer.fill(Path(ellipseIn: CGRect(x: head.x - 1.4, y: head.y - 1.4, width: 2.8, height: 2.8)), with: .color(.white))
+            let head = geometry.route(lane, roundTrip(frame.time), reachX: reachX)
+            layer.fill(circle(head, 10), with: .radialGradient(
+                Gradient(colors: [color.opacity(0.55), color.opacity(0)]),
+                center: head, startRadius: 0, endRadius: 10
+            ))
+            layer.fill(circle(head, 1.4), with: .color(.white))
         }
     }
 
     // MARK: 极简刻度
 
-    private static func drawScale(
-        _ frame: OpticalBenchFrame,
-        palette: Palette,
-        trackStart: CGFloat,
-        trackEnd: CGFloat,
-        bottom: CGFloat,
-        in context: inout GraphicsContext
-    ) {
+    private static func drawScale(_ frame: OpticalBenchFrame, geometry: Geometry, in context: inout GraphicsContext) {
         guard let last = frame.lanes.map(\.y).max() else { return }
-        let y = min(bottom - 6, last + 24)
+        let y = min(geometry.size.height - 6, last + 24)
         let style = Color.secondary.opacity(0.7)
         context.draw(
             Text(verbatim: "0").font(.caption2.monospacedDigit()).foregroundStyle(style),
-            at: CGPoint(x: trackStart, y: y),
+            at: CGPoint(x: geometry.trackStart, y: y),
             anchor: .leading
         )
         context.draw(
             Text(verbatim: String(format: "%.1f s", frame.upperBound / 1_000)).font(.caption2.monospacedDigit()).foregroundStyle(style),
-            at: CGPoint(x: trackEnd, y: y),
+            at: CGPoint(x: geometry.trackEnd, y: y),
             anchor: .trailing
         )
     }

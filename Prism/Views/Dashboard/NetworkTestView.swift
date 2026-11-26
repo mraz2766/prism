@@ -10,33 +10,60 @@ struct NetworkTestView: View {
     @State private var expandedTargets: Set<String> = []
     @State private var hoveredTargetID: String?
     @State private var laneCenters: [String: CGFloat] = [:]
+    @State private var viewportHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+    @State private var rowExtraHeights: [String: CGFloat] = [:]
 
     private var model: NetworkTestViewModel { environment.networkTestViewModel }
     private var accent: Color { environment.settings.accentColorChoice.color }
     private var summary: NetworkTestSummary { NetworkTestSummary(results: model.results) }
     private var upperBound: Double { max(300, (model.results.flatMap(\.successful).max() ?? 0) * 1.15) }
 
+    private enum Layout {
+        static let outerPadding: CGFloat = 20
+        static let headerTop: CGFloat = 22
+        static let benchTop: CGFloat = 6
+        static let benchInsetTop: CGFloat = 18
+        static let benchInsetBottom: CGFloat = 34
+        static let footerBottom: CGFloat = 20
+        static let rowSpacing: CGFloat = 2
+    }
+
+    /// 让分光台撑满窗口：除页头、页脚和展开详情外的高度平均分给每条光轨。
+    private var lineHeight: CGFloat {
+        let count = CGFloat(max(model.results.count, 1))
+        let fixed = Layout.outerPadding * 2 + Layout.headerTop + headerHeight + Layout.benchTop
+            + Layout.benchInsetTop + Layout.benchInsetBottom + footerHeight + Layout.footerBottom
+            + Layout.rowSpacing * (count - 1) + rowExtraHeights.values.reduce(0, +)
+        let available = ((viewportHeight - fixed) / count).rounded(.down)
+        return min(OpticalBenchMetrics.maximumLineHeight, max(OpticalBenchMetrics.minimumLineHeight, available))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
-                    .padding(.horizontal, OpticalBenchMetrics.horizontalPadding)
-                    .padding(.top, 22)
-                if model.phase == .invalidated {
-                    invalidatedNote
-                        .padding(.horizontal, OpticalBenchMetrics.horizontalPadding)
-                        .padding(.top, 10)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                VStack(alignment: .leading, spacing: 10) {
+                    header
+                    if model.phase == .invalidated {
+                        invalidatedNote
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
+                .padding(.horizontal, OpticalBenchMetrics.horizontalPadding)
+                .padding(.top, Layout.headerTop)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height - Layout.headerTop } action: { headerHeight = $0 }
                 bench
-                    .padding(.top, 6)
+                    .padding(.top, Layout.benchTop)
                 footer
                     .padding(.horizontal, OpticalBenchMetrics.horizontalPadding)
-                    .padding(.bottom, 20)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
+                    .padding(.bottom, Layout.footerBottom)
             }
             .background(cardBackground)
-            .padding(20)
+            .padding(Layout.outerPadding)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
         .background(Color(nsColor: .windowBackgroundColor))
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.phase)
         .accessibilityIdentifier("network-test.page")
@@ -159,10 +186,11 @@ struct NetworkTestView: View {
     // MARK: 分光台
 
     private var bench: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Layout.rowSpacing) {
             ForEach(model.results) { result in
                 OpticalSiteRow(
                     result: result,
+                    lineHeight: lineHeight,
                     name: displayName(result.target),
                     isSelected: model.selectedTargetID == result.id,
                     isActive: model.activeTargets.contains(result.id),
@@ -189,13 +217,14 @@ struct NetworkTestView: View {
                             hoveredTargetID = nil
                         }
                     },
-                    onCenterChange: { laneCenters[result.id] = $0 }
+                    onCenterChange: { laneCenters[result.id] = $0 },
+                    onExtraHeightChange: { rowExtraHeights[result.id] = $0 }
                 )
             }
         }
         .padding(.horizontal, OpticalBenchMetrics.horizontalPadding)
-        .padding(.top, 18)
-        .padding(.bottom, 34)
+        .padding(.top, Layout.benchInsetTop)
+        .padding(.bottom, Layout.benchInsetBottom)
         .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(name: OpticalSiteRow.space)
         .background {
@@ -412,6 +441,7 @@ private struct OpticalSiteRow: View {
     static let space = "network-test.bench"
 
     let result: NetworkTestResult
+    let lineHeight: CGFloat
     let name: String
     let isSelected: Bool
     let isActive: Bool
@@ -421,6 +451,7 @@ private struct OpticalSiteRow: View {
     let onToggleDetails: () -> Void
     let onHover: (Bool) -> Void
     let onCenterChange: (CGFloat) -> Void
+    let onExtraHeightChange: (CGFloat) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -454,7 +485,7 @@ private struct OpticalSiteRow: View {
                 .accessibilityLabel(String(localized: "Sample details"))
                 .accessibilityIdentifier("network-test.details.\(result.id)")
             }
-            .frame(height: OpticalBenchMetrics.lineHeight)
+            .frame(height: lineHeight)
             .contentShape(Rectangle())
             .onTapGesture(perform: onSelect)
             .onHover(perform: onHover)
@@ -479,6 +510,9 @@ private struct OpticalSiteRow: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: result)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            onExtraHeightChange(max(0, (height - lineHeight).rounded()))
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
         .accessibilityValue(result.median.map { "\(LatencyFormat.seconds($0)) s" } ?? "")
