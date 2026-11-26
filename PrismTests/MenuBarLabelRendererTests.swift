@@ -89,7 +89,7 @@ final class MenuBarLabelRendererTests: XCTestCase {
     func testArtworkFlagStylesUseTheFlagIndicator() {
         for style in [
             CountryFlagStyle.pixel, .foldedSticker, .filmFrame,
-            .boardingTag, .vinylRecord, .foldingFan, .retroTV
+            .boardingTag, .vinylRecord, .retroTV
         ] {
             let value = MenuBarLabelRenderer.presentation(
                 status: .online(.preview),

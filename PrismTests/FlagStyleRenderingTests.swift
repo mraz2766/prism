@@ -240,7 +240,9 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(leftTopY - rightTopY), 1)
     }
 
-    func testVinylRecordFoldingFanAndRetroTVDrawDistinctSilhouettes() throws {
+    func testVinylRecordAndRetroTVDrawDistinctSilhouettes() throws {
+        XCTAssertEqual(CountryFlagStyle.allCases.count, 12)
+
         let vinyl = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .vinylRecord))
         XCTAssertEqual(vinyl.size, NSSize(width: 26, height: 18))
         let vinylBitmap = try XCTUnwrap(Self.bitmap(of: vinyl))
@@ -251,14 +253,6 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertGreaterThan(recordGroove.alphaComponent, 0.9)
         XCTAssertLessThan(recordGroove.redComponent, 0.25)
         XCTAssertLessThan(try XCTUnwrap(vinylBitmap.colorAt(x: 49, y: 3)).alphaComponent, 0.15)
-
-        let fan = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .foldingFan))
-        XCTAssertEqual(fan.size, NSSize(width: 26, height: 18))
-        let fanBitmap = try XCTUnwrap(Self.bitmap(of: fan))
-        let fanDisc = try XCTUnwrap(fanBitmap.colorAt(x: 26, y: 16)?.usingColorSpace(.deviceRGB))
-        XCTAssertGreaterThan(fanDisc.redComponent, 0.55)
-        XCTAssertLessThan(fanDisc.greenComponent, 0.4)
-        XCTAssertLessThan(try XCTUnwrap(fanBitmap.colorAt(x: 3, y: 33)).alphaComponent, 0.15)
 
         let tv = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .retroTV))
         XCTAssertEqual(tv.size, NSSize(width: 26, height: 18))
@@ -272,7 +266,7 @@ final class FlagStyleRenderingTests: XCTestCase {
     }
 
     func testRemovedStylesMigrateToTheDefaultFlag() throws {
-        for legacy in ["waved", "postage", "emoji", "orb"] {
+        for legacy in ["waved", "postage", "emoji", "orb", "foldingFan"] {
             let suite = "prism.tests.flag-migration.\(UUID().uuidString)"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
@@ -305,7 +299,7 @@ final class FlagStyleRenderingTests: XCTestCase {
         }
         for style in [
             CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame,
-            .boardingTag, .vinylRecord, .foldingFan, .retroTV
+            .boardingTag, .vinylRecord, .retroTV
         ] {
             XCTAssertNil(MenuBarFlagImageFactory.flagImage(for: "invalid", style: style))
             let fallback = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "ZZ", style: style))

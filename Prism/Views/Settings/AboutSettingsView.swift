@@ -1,139 +1,170 @@
 import AppKit
 import SwiftUI
 
-/// 关于与隐私：版本信息、本地优先说明、用到的外部服务与数据来源。
+/// 关于与隐私：版本信息、离线数据库归属、本地优先原则与可折叠的外部接口清单。
 struct AboutSettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var logoHovered = false
     @State private var copiedVersion = false
+    @State private var showsExternalServices = false
+    @State private var servicesHovered = false
+
+    private var reveal: Animation? { reduceMotion ? nil : .smooth(duration: 0.25) }
 
     var body: some View {
         SettingsPage {
-            header
+            headerCard
 
-            SettingsGroup(title: String(localized: "Privacy"), systemImage: "lock.shield") {
-                privacyRow(
-                    "person.crop.circle.badge.xmark",
-                    title: String(localized: "Local-First Architecture"),
-                    detail: String(localized: "No accounts, no telemetry, no tracking, and no cloud syncing.")
-                )
-                SettingsDivider()
-                privacyRow(
-                    "internaldrive",
-                    title: String(localized: "Stored only on this Mac"),
-                    detail: String(localized: "Exit history and network cache are stored strictly on this Mac.")
-                )
-                SettingsDivider()
-                privacyRow(
-                    "location.slash",
-                    title: String(localized: "Approximate location"),
-                    detail: String(localized: "IP geolocation is approximate. A suspected proxy or VPN result is not proof and may be wrong.")
-                )
-            }
-
-            SettingsGroup(title: String(localized: "External Services Used"), systemImage: "network") {
-                serviceRow("ipify.org", icon: "globe", detail: String(localized: "Discovers the current public IPv4 and IPv6 addresses."))
-                SettingsDivider()
-                serviceRow("myip.ipip.net", icon: "house", detail: String(localized: "Observes the IPv4 address seen by a mainland endpoint."))
-                SettingsDivider()
-                serviceRow("ipwho.is · ip.guide · ip.sb · ipip.net", icon: "mappin.and.ellipse", detail: String(localized: "Looks up country, city, ISP, organization, ASN, and timezone when the public address changes."))
-                SettingsDivider()
-                serviceRow("ipapi.is", icon: "shield.lefthalf.filled", detail: String(localized: "Performs a best-effort proxy or VPN classification only for a newly seen public address."))
-                SettingsDivider()
-                serviceRow("Baidu · Google · Gemini · ChatGPT", icon: "speedometer", detail: String(localized: "Small response-time requests only when you start a network test. No bandwidth test."))
-                SettingsDivider()
-                serviceRow("Cloudflare STUN · Google STUN", icon: "dot.radiowaves.left.and.right", detail: String(localized: "WebRTC ICE discovery during a manual network test. Candidates stay in memory; no camera or microphone access."))
-            }
-
-            SettingsGroup(title: String(localized: "Offline country database"), systemImage: "externaldrive") {
-                SettingsRow(title: String(localized: "Database date")) {
-                    Text(OfflineCountryLookup.datasetDate)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+            SettingsGroup(title: String(localized: "Privacy & Data"), systemImage: "lock.shield") {
+                SettingsRow(title: String(localized: "Local-first")) {
+                    summaryValue(String(localized: "No accounts, telemetry, tracking, or cloud sync"))
                 }
                 SettingsDivider()
-                SettingsRow(title: OfflineCountryLookup.attribution) {
-                    HStack(spacing: 14) {
-                        Link("DB-IP", destination: OfflineCountryLookup.sourceURL)
-                        Link("CC BY 4.0", destination: OfflineCountryLookup.licenseURL)
+                SettingsRow(title: String(localized: "Stored on this Mac")) {
+                    summaryValue(String(localized: "Exit history and network cache stay on this Mac"))
+                }
+                SettingsDivider()
+                SettingsRow(title: String(localized: "Location notice")) {
+                    summaryValue(String(localized: "GeoIP and proxy detection are approximate estimates"))
+                }
+            }
+
+            SettingsGroup(title: String(localized: "External Services"), systemImage: "network") {
+                Button {
+                    withAnimation(reveal) { showsExternalServices.toggle() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(String(localized: "Direct requests to public endpoints, no relay servers"))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 12)
+                        HStack(spacing: 6) {
+                            Text(String(localized: "6 categories"))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .rotationEffect(.degrees(showsExternalServices ? 90 : 0))
+                                .foregroundStyle(showsExternalServices ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(minHeight: 38)
+                    .background(Color.primary.opacity(servicesHovered ? 0.03 : 0))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { servicesHovered = hovering }
+                }
+                .accessibilityIdentifier("settings.about.externalServices")
+
+                if showsExternalServices {
+                    VStack(spacing: 0) {
+                        ForEach(Self.externalServices, id: \.0) { role, endpoints in
+                            SettingsDivider()
+                            HStack(spacing: 12) {
+                                Text(role)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 12)
+                                Text(endpoints)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.primary.opacity(0.85))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 32)
+                        }
+                    }
+                    .background(Color.primary.opacity(0.02))
+                    .transition(.settingsReveal)
                 }
             }
         }
     }
 
-    // MARK: 头部
+    // MARK: 顶部信息卡
 
-    private var header: some View {
-        HStack(spacing: 14) {
-            Image("PrismLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: logoHovered ? 8 : 4, y: logoHovered ? 4 : 2)
-                .rotation3DEffect(
-                    .degrees(logoHovered && !reduceMotion ? 10 : 0),
-                    axis: (x: -0.4, y: 1, z: 0)
-                )
-                .scaleEffect(logoHovered && !reduceMotion ? 1.05 : 1)
-                .onHover { hovering in
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.35)) {
-                        logoHovered = hovering
-                    }
-                }
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text("Prism")
-                        .font(.title2.weight(.semibold))
-                    Button(action: copyVersion) {
-                        HStack(spacing: 4) {
-                            Text(verbatim: "v\(Self.appVersion) (\(Self.buildNumber))")
-                                .monospacedDigit()
-                            Image(systemName: copiedVersion ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 9, weight: .semibold))
-                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+    private var headerCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text("Prism")
+                            .font(.title3.weight(.semibold))
+                        Button(action: copyVersion) {
+                            HStack(spacing: 4) {
+                                Text(copiedVersion
+                                     ? String(localized: "Copied")
+                                     : "v\(Self.appVersion) (\(Self.buildNumber))")
+                                    .monospacedDigit()
+                                Image(systemName: copiedVersion ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            }
+                            .tagCapsule(
+                                foreground: copiedVersion ? AnyShapeStyle(StatusPalette.online) : AnyShapeStyle(.secondary),
+                                background: Color.primary.opacity(0.06)
+                            )
                         }
-                        .tagCapsule(
-                            foreground: copiedVersion ? AnyShapeStyle(StatusPalette.online) : AnyShapeStyle(.secondary),
-                            background: Color.primary.opacity(0.06)
-                        )
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Copy version"))
+                        .accessibilityIdentifier("settings.about.version")
                     }
-                    .buttonStyle(.plain)
-                    .help(String(localized: "Copy version"))
-                    .accessibilityIdentifier("settings.about.version")
+                    Text(String(localized: "Native macOS Network Exit & GeoIP Monitor"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                Text(String(localized: "Native macOS Network Exit & GeoIP Monitor"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 12)
 
-            Button {
-                environment.showDashboard(.diagnostics)
-            } label: {
-                Label(String(localized: "Open Diagnostics"), systemImage: "stethoscope")
+                Button(String(localized: "Open Diagnostics")) {
+                    environment.showDashboard(.diagnostics)
+                }
+                .controlSize(.small)
             }
-            .controlSize(.regular)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+
+            SettingsDivider()
+
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(String(localized: "Offline country database"))
+                    Text(OfflineCountryLookup.attribution)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                HStack(spacing: 8) {
+                    Text(OfflineCountryLookup.datasetDate)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Link("DB-IP", destination: OfflineCountryLookup.sourceURL)
+                        .font(.caption)
+                    Text("·")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Link("CC BY 4.0", destination: OfflineCountryLookup.licenseURL)
+                        .font(.caption)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 36)
         }
-        .padding(14)
-        .background(
-            ZStack {
-                SettingsCardBackground(cornerRadius: 14)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.accentColor.opacity(0.14), Color.accentColor.opacity(0)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-            }
-        )
+        .background(SettingsCardBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func summaryValue(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 
     private func copyVersion() {
@@ -146,35 +177,15 @@ struct AboutSettingsView: View {
         }
     }
 
-    // MARK: 行
-
-    private func privacyRow(_ icon: String, title: String, detail: String) -> some View {
-        iconRow(icon, tint: StatusPalette.online, title: title, detail: detail, monospacedTitle: false)
-    }
-
-    private func serviceRow(_ name: String, icon: String, detail: String) -> some View {
-        iconRow(icon, tint: .accentColor, title: name, detail: detail, monospacedTitle: false)
-    }
-
-    private func iconRow(_ icon: String, tint: Color, title: String, detail: String, monospacedTitle: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 22, height: 22)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
+    private static var externalServices: [(String, String)] {
+        [
+            (String(localized: "Public exit"), "ipify.org"),
+            (String(localized: "Domestic probe"), "myip.ipip.net"),
+            (String(localized: "Geolocation"), "ipwho.is · ip.guide · ip.sb · ipip.net"),
+            (String(localized: "Risk classification"), "ipapi.is"),
+            (String(localized: "Latency test"), "Baidu · Google · Gemini · ChatGPT"),
+            (String(localized: "WebRTC probe"), "Cloudflare STUN · Google STUN")
+        ]
     }
 
     static var appVersion: String {

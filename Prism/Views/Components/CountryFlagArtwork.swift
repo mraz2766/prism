@@ -14,8 +14,6 @@ enum CountryFlagArtworkStyle: Sendable {
     case boardingTag
     /// 方形国旗封套搭配探出的黑胶唱片与国家代表色中心标。
     case vinylRecord
-    /// 竹骨撑开的 104° 折扇扇面，带风琴折痕光影。
-    case foldingFan
     /// 复古显像管电视外壳，内嵌微光扫描线屏幕与右侧旋钮。
     case retroTV
 
@@ -25,7 +23,7 @@ enum CountryFlagArtworkStyle: Sendable {
         case .pixel: CGFloat(PixelGrid.columns) / CGFloat(PixelGrid.rows)
         case .foldedSticker: 4.0 / 3.0
         case .boardingTag: 28.0 / 18.0
-        case .filmFrame, .vinylRecord, .foldingFan, .retroTV: 26.0 / 18.0
+        case .filmFrame, .vinylRecord, .retroTV: 26.0 / 18.0
         }
     }
 }
@@ -95,7 +93,7 @@ enum CountryFlagArtworkFactory {
             }
             image.isTemplate = false
             return image
-        case .filmFrame, .boardingTag, .vinylRecord, .foldingFan, .retroTV:
+        case .filmFrame, .boardingTag, .vinylRecord, .retroTV:
             let flag = style == .vinylRecord
                 ? (CountryFlag.squareImage(for: code) ?? CountryFlag.gradientImage(for: code))
                 : (CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code))
@@ -104,7 +102,6 @@ enum CountryFlagArtworkFactory {
                 case .filmFrame: drawFilmFrame(flag: flag, code: code, in: rect)
                 case .boardingTag: drawBoardingTag(flag: flag, code: code, in: rect)
                 case .vinylRecord: drawVinylRecord(flag: flag, code: code, in: rect)
-                case .foldingFan: drawFoldingFan(flag: flag, code: code, in: rect)
                 case .retroTV: drawRetroTV(flag: flag, code: code, in: rect)
                 case .pixel, .foldedSticker: break
                 }
@@ -115,17 +112,17 @@ enum CountryFlagArtworkFactory {
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸 24×18pt；胶片/唱片/折扇/电视 26×18pt；票签 28×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸 24×18pt；胶片/唱片/电视 26×18pt；票签 28×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 18)
         case .foldedSticker: NSSize(width: 24, height: 18)
-        case .filmFrame, .vinylRecord, .foldingFan, .retroTV: NSSize(width: 26, height: 18)
+        case .filmFrame, .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
         case .boardingTag: NSSize(width: 28, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
-        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .foldingFan, .retroTV: canvas
+        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV: canvas
         }
         guard let flag = image(for: countryCode, style: style, size: flagSize) else { return nil }
         let image = NSImage(size: canvas, flipped: false) { _ in
@@ -760,90 +757,6 @@ enum CountryFlagArtworkFactory {
         NSColor.black.withAlphaComponent(0.35).setStroke()
         sleevePath.lineWidth = max(0.4, 0.45 * s)
         sleevePath.stroke()
-    }
-
-    // MARK: 折扇扇面
-
-    private static func drawFoldingFan(flag: NSImage?, code: String, in rect: NSRect) {
-        let sx = rect.width / 26
-        let sy = rect.height / 18
-        let s = min(sx, sy)
-        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
-        }
-        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
-            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
-        }
-
-        let pivot = pt(13.0, 1.8)
-        let startDeg: CGFloat = 38
-        let endDeg: CGFloat = 142
-        let rOut = 14.6 * s
-        let rIn = 4.6 * s
-        let rRib = 5.2 * s
-        let step = (endDeg - startDeg) / 6
-
-        func polar(_ r: CGFloat, _ deg: CGFloat) -> NSPoint {
-            let rad = deg * .pi / 180
-            return NSPoint(x: pivot.x + r * cos(rad), y: pivot.y + r * sin(rad))
-        }
-
-        // 1. 7 根竹制扇骨。
-        for i in 0...6 {
-            let deg = startDeg + CGFloat(i) * step
-            let ribEnd = polar(rRib, deg)
-            let rib = NSBezierPath()
-            rib.move(to: pivot)
-            rib.line(to: ribEnd)
-            rib.lineCapStyle = .round
-            NSColor(calibratedRed: 0.31, green: 0.23, blue: 0.13, alpha: 0.45).setStroke()
-            rib.lineWidth = max(0.85, 0.95 * s)
-            rib.stroke()
-            NSColor(calibratedRed: 0.788, green: 0.651, blue: 0.459, alpha: 1).setStroke()
-            rib.lineWidth = max(0.55, 0.62 * s)
-            rib.stroke()
-        }
-
-        // 2. 104° 扇面与风琴折痕光影。
-        let sectorPath = NSBezierPath()
-        sectorPath.move(to: polar(rOut, startDeg))
-        sectorPath.appendArc(withCenter: pivot, radius: rOut, startAngle: startDeg, endAngle: endDeg, clockwise: false)
-        sectorPath.line(to: polar(rIn, endDeg))
-        sectorPath.appendArc(withCenter: pivot, radius: rIn, startAngle: endDeg, endAngle: startDeg, clockwise: true)
-        sectorPath.close()
-
-        NSGraphicsContext.saveGraphicsState()
-        sectorPath.addClip()
-        drawAspectFilledFlag(flag, code: code, in: ptRect(1.2, 4.0, 23.6, 12.6))
-        for i in 0..<6 {
-            let degA = startDeg + CGFloat(i) * step
-            let degB = startDeg + CGFloat(i + 1) * step
-            let wedge = NSBezierPath()
-            wedge.move(to: pivot)
-            wedge.line(to: polar(rOut + 0.5 * s, degA))
-            wedge.line(to: polar(rOut + 0.5 * s, degB))
-            wedge.close()
-            (i % 2 == 0 ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.11)).setFill()
-            wedge.fill()
-        }
-        NSGraphicsContext.restoreGraphicsState()
-
-        NSColor(calibratedRed: 0.216, green: 0.173, blue: 0.118, alpha: 0.45).setStroke()
-        sectorPath.lineJoinStyle = .round
-        sectorPath.lineWidth = max(0.4, 0.45 * s)
-        sectorPath.stroke()
-
-        // 3. 扇轴铜钉。
-        let rivetCenter = pt(13.0, 2.1)
-        let rivetR = 0.85 * s
-        let rivet = NSBezierPath(ovalIn: NSRect(
-            x: rivetCenter.x - rivetR, y: rivetCenter.y - rivetR, width: rivetR * 2, height: rivetR * 2
-        ))
-        NSColor(calibratedRed: 0.847, green: 0.710, blue: 0.416, alpha: 1).setFill()
-        rivet.fill()
-        NSColor(calibratedRed: 0.275, green: 0.196, blue: 0.078, alpha: 0.50).setStroke()
-        rivet.lineWidth = max(0.3, 0.35 * s)
-        rivet.stroke()
     }
 
     // MARK: 显像管电视
