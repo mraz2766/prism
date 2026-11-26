@@ -3,6 +3,7 @@ import SwiftUI
 
 enum CountryCodeBadgeStyle: Sendable {
     case colorBand
+    case boardingTag
     case stamp
 }
 
@@ -34,57 +35,136 @@ enum CountryCodeBadgeImageFactory {
 
     static func image(for countryCode: String, style: CountryCodeBadgeStyle, dark: Bool) -> NSImage? {
         guard let code = CountryFlag.normalizedCode(countryCode) else { return nil }
-        let colors = style == .colorBand ? palette(for: code) : []
+        let colors = (style == .colorBand || style == .boardingTag) ? palette(for: code) : []
         let image = NSImage(size: NSSize(width: 28, height: 18), flipped: false) { _ in
-            let ink = style == .stamp && dark ? NSColor.white : NSColor(calibratedWhite: 0.12, alpha: 1)
-            // 印章端正放置，只为粗描边留出半个线宽，避免在 18pt 高的托盘里切边。
-            let rect = style == .stamp
-                ? NSRect(x: 1, y: 1.75, width: 26, height: 14.5)
-                : NSRect(x: 0.75, y: 1.5, width: 26.5, height: 15)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
-            let radius: CGFloat = style == .stamp ? 2.5 : 4
-            let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-            if style == .colorBand {
-                // 固定采用浅色预览的浅灰底，避免半透明填充在菜单栏壁纸上变色。
-                NSColor(calibratedWhite: 0.95, alpha: 1).setFill()
-                path.fill()
-                NSColor(calibratedWhite: 0.78, alpha: 1).setStroke()
-                path.lineWidth = 0.5
-                path.stroke()
-                NSGraphicsContext.saveGraphicsState()
-                path.addClip()
-                for (index, color) in colors.enumerated() {
-                    color.setFill()
-                    NSRect(
-                        x: rect.minX + CGFloat(index) * rect.width / 3,
-                        y: rect.minY, width: rect.width / 3, height: 2
-                    ).fill()
+            switch style {
+            case .boardingTag:
+                drawBoardingTag(code: code, colors: colors)
+            case .colorBand, .stamp:
+                let ink = style == .stamp && dark ? NSColor.white : NSColor(calibratedWhite: 0.12, alpha: 1)
+                // 印章端正放置，只为粗描边留出半个线宽，避免在 18pt 高的托盘里切边。
+                let rect = style == .stamp
+                    ? NSRect(x: 1, y: 1.75, width: 26, height: 14.5)
+                    : NSRect(x: 0.75, y: 1.5, width: 26.5, height: 15)
+                let radius: CGFloat = style == .stamp ? 2.5 : 4
+                let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+                if style == .colorBand {
+                    // 固定采用浅色预览的浅灰底，避免半透明填充在菜单栏壁纸上变色。
+                    NSColor(calibratedWhite: 0.95, alpha: 1).setFill()
+                    path.fill()
+                    NSColor(calibratedWhite: 0.78, alpha: 1).setStroke()
+                    path.lineWidth = 0.5
+                    path.stroke()
+                    NSGraphicsContext.saveGraphicsState()
+                    path.addClip()
+                    for (index, color) in colors.enumerated() {
+                        color.setFill()
+                        NSRect(
+                            x: rect.minX + CGFloat(index) * rect.width / 3,
+                            y: rect.minY, width: rect.width / 3, height: 2
+                        ).fill()
+                    }
+                    NSGraphicsContext.restoreGraphicsState()
+                } else {
+                    ink.setStroke()
+                    path.lineWidth = 1.55
+                    path.stroke()
                 }
-                NSGraphicsContext.restoreGraphicsState()
-            } else {
-                ink.setStroke()
-                path.lineWidth = 1.55
-                path.stroke()
+                let label = NSAttributedString(string: code, attributes: [
+                    .font: NSFont.monospacedSystemFont(
+                        ofSize: style == .stamp ? 11 : 10.5,
+                        weight: style == .stamp ? .heavy : .bold
+                    ),
+                    .foregroundColor: ink,
+                    .kern: style == .stamp ? 0.5 : 0.3
+                ])
+                let size = label.size()
+                label.draw(at: NSPoint(
+                    x: (28 - size.width) / 2,
+                    y: (18 - size.height) / 2 + (style == .colorBand ? 0.8 : 0.2)
+                ))
             }
-            let label = NSAttributedString(string: code, attributes: [
-                .font: NSFont.monospacedSystemFont(
-                    ofSize: style == .stamp ? 11 : 10.5,
-                    weight: style == .stamp ? .heavy : .bold
-                ),
-                .foregroundColor: ink,
-                .kern: style == .stamp ? 0.5 : 0.3
-            ])
-            let size = label.size()
-            label.draw(at: NSPoint(
-                x: (28 - size.width) / 2,
-                y: (18 - size.height) / 2 + (style == .colorBand ? 0.8 : 0.2)
-            ))
             return true
         }
         // 保留固定底色与国旗色带；印章的字色仍跟随外观。
         image.isTemplate = false
         return image
+    }
+
+    private static func drawBoardingTag(code: String, colors: [NSColor]) {
+        let rect = NSRect(x: 0.75, y: 1.5, width: 26.5, height: 15)
+        let r: CGFloat = 2.6
+        let notchR: CGFloat = 1.5
+        let notchY: CGFloat = 8.4
+
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: rect.minX + r, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX - r, y: rect.minY))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.maxX - r, y: rect.minY + r),
+            radius: r, startAngle: 270, endAngle: 360, clockwise: false
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: notchY - notchR))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.maxX, y: notchY),
+            radius: notchR, startAngle: 270, endAngle: 90, clockwise: true
+        )
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - r))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.maxX - r, y: rect.maxY - r),
+            radius: r, startAngle: 0, endAngle: 90, clockwise: false
+        )
+        path.line(to: NSPoint(x: rect.minX + r, y: rect.maxY))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.minX + r, y: rect.maxY - r),
+            radius: r, startAngle: 90, endAngle: 180, clockwise: false
+        )
+        path.line(to: NSPoint(x: rect.minX, y: notchY + notchR))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.minX, y: notchY),
+            radius: notchR, startAngle: 90, endAngle: 270, clockwise: true
+        )
+        path.line(to: NSPoint(x: rect.minX, y: rect.minY + r))
+        path.appendArc(
+            withCenter: NSPoint(x: rect.minX + r, y: rect.minY + r),
+            radius: r, startAngle: 180, endAngle: 270, clockwise: false
+        )
+        path.close()
+
+        NSColor(calibratedRed: 0.984, green: 0.984, blue: 0.973, alpha: 1).setFill()
+        path.fill()
+
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        let bandY = rect.maxY - 2.7
+        for (index, color) in colors.enumerated() {
+            color.setFill()
+            NSRect(
+                x: rect.minX + CGFloat(index) * rect.width / 3,
+                y: bandY, width: rect.width / 3, height: 2.7
+            ).fill()
+        }
+        let divider = NSBezierPath()
+        divider.move(to: NSPoint(x: rect.minX, y: bandY))
+        divider.line(to: NSPoint(x: rect.maxX, y: bandY))
+        NSColor.black.withAlphaComponent(0.10).setStroke()
+        divider.lineWidth = 0.4
+        divider.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor(calibratedRed: 0.76, green: 0.77, blue: 0.75, alpha: 1).setStroke()
+        path.lineWidth = 0.55
+        path.stroke()
+
+        let label = NSAttributedString(string: code, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 9.6, weight: .heavy),
+            .foregroundColor: NSColor(calibratedWhite: 0.12, alpha: 1),
+            .kern: 0.6
+        ])
+        let size = label.size()
+        label.draw(at: NSPoint(x: (28 - size.width) / 2, y: 7.4 - size.height / 2))
     }
 
     private static func palette(for code: String) -> [NSColor] {

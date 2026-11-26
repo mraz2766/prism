@@ -57,7 +57,7 @@ enum MenuBarFlagImageFactory {
                 targetRect: NSRect(x: 2, y: 2, width: 14, height: 14),
                 cornerRadius: 3
             )
-        case .pixel, .foldedSticker:
+        case .pixel, .foldedSticker, .filmFrame:
             return style.artworkStyle.flatMap {
                 CountryFlagArtworkFactory.menuBarImage(for: countryCode, style: $0)
             }
@@ -65,11 +65,16 @@ enum MenuBarFlagImageFactory {
             let dark = (appearance ?? NSApp.effectiveAppearance)
                 .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return CountryFlagEmblemImageFactory.image(for: countryCode, style: .capsule, dark: dark)
-        case .code, .codeStamp:
+        case .code, .boardingTag, .codeStamp:
             let dark = (appearance ?? NSApp.effectiveAppearance)
                 .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let badgeStyle: CountryCodeBadgeStyle = switch style {
+            case .boardingTag: .boardingTag
+            case .codeStamp: .stamp
+            default: .colorBand
+            }
             return CountryCodeBadgeImageFactory.image(
-                for: countryCode, style: style == .code ? .colorBand : .stamp, dark: dark
+                for: countryCode, style: badgeStyle, dark: dark
             )
         }
     }

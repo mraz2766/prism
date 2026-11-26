@@ -8,12 +8,15 @@ enum CountryFlagArtworkStyle: Sendable {
     case pixel
     /// 印在暖白哑光纸上的国旗贴纸，右下角折起，露出纸背与折痕。
     case foldedSticker
+    /// 35mm 暗色胶片底托，上下带镂空齿孔，中间嵌正片国旗画幅。
+    case filmFrame
 
     /// 宽高比（宽 / 高）。
     var aspectRatio: CGFloat {
         switch self {
         case .pixel: CGFloat(PixelGrid.columns) / CGFloat(PixelGrid.rows)
         case .foldedSticker: 4.0 / 3.0
+        case .filmFrame: 26.0 / 18.0
         }
     }
 }
@@ -83,18 +86,27 @@ enum CountryFlagArtworkFactory {
             }
             image.isTemplate = false
             return image
+        case .filmFrame:
+            let flag = CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code)
+            let image = NSImage(size: size, flipped: false) { rect in
+                drawFilmFrame(flag: flag, code: code, in: rect)
+                return true
+            }
+            image.isTemplate = false
+            return image
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸占满 24×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸占满 24×18pt；胶片占满 26×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 18)
         case .foldedSticker: NSSize(width: 24, height: 18)
+        case .filmFrame: NSSize(width: 26, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
-        case .foldedSticker: canvas
+        case .foldedSticker, .filmFrame: canvas
         }
         guard let flag = image(for: countryCode, style: style, size: flagSize) else { return nil }
         let image = NSImage(size: canvas, flipped: false) { _ in
@@ -398,5 +410,100 @@ enum CountryFlagArtworkFactory {
             ).setFill()
             NSRect(x: x, y: y, width: dot, height: dot).fill()
         }
+    }
+
+    // MARK: 胶片画幅
+
+    private static func drawFilmFrame(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 26
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        let outerRect = ptRect(1.5, 1.2, 23.0, 15.6)
+        let outerRadius = 1.4 * s
+        let holeRadius = 0.4 * s
+        let holeXs: [CGFloat] = [3.2, 7.55, 11.9, 16.25, 20.6]
+        var sprocketPaths: [NSBezierPath] = []
+        let bodyPath = NSBezierPath(roundedRect: outerRect, xRadius: outerRadius, yRadius: outerRadius)
+        for hx in holeXs {
+            for hy in [2.05, 14.6] as [CGFloat] {
+                let hole = NSBezierPath(
+                    roundedRect: ptRect(hx, hy, 2.1, 1.35),
+                    xRadius: holeRadius,
+                    yRadius: holeRadius
+                )
+                sprocketPaths.append(hole)
+                bodyPath.append(hole)
+            }
+        }
+        bodyPath.windingRule = .evenOdd
+
+        // 1. 镂空齿孔的暗色哑光胶片底托。
+        NSGraphicsContext.saveGraphicsState()
+        bodyPath.addClip()
+        NSGradient(colors: [
+            NSColor(calibratedRed: 0.153, green: 0.161, blue: 0.188, alpha: 1),
+            NSColor(calibratedRed: 0.086, green: 0.090, blue: 0.106, alpha: 1)
+        ])?.draw(
+            from: NSPoint(x: outerRect.midX, y: outerRect.maxY),
+            to: NSPoint(x: outerRect.midX, y: outerRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        // 2. 齿孔与片基外缘细描边，在深浅菜单栏上都保持清晰边界。
+        NSColor.white.withAlphaComponent(0.22).setStroke()
+        let holeStrokeWidth = max(0.3, 0.3 * s)
+        for hole in sprocketPaths {
+            hole.lineWidth = holeStrokeWidth
+            hole.stroke()
+        }
+        let outerOutline = NSBezierPath(roundedRect: outerRect, xRadius: outerRadius, yRadius: outerRadius)
+        NSColor.white.withAlphaComponent(0.18).setStroke()
+        outerOutline.lineWidth = max(0.4, 0.4 * s)
+        outerOutline.stroke()
+
+        // 3. 中央正片画幅：等比裁切满铺（xMidYMid slice），保持圆形徽记不变形。
+        let windowRect = ptRect(3.1, 4.25, 19.8, 9.5)
+        let windowPath = NSBezierPath(roundedRect: windowRect, xRadius: 0.65 * s, yRadius: 0.65 * s)
+        NSGraphicsContext.saveGraphicsState()
+        windowPath.addClip()
+        if let flag, flag.size.width > 0, flag.size.height > 0 {
+            let scale = max(windowRect.width / flag.size.width, windowRect.height / flag.size.height)
+            let drawSize = NSSize(width: flag.size.width * scale, height: flag.size.height * scale)
+            let drawRect = NSRect(
+                x: windowRect.midX - drawSize.width / 2,
+                y: windowRect.midY - drawSize.height / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            NSGraphicsContext.current?.imageInterpolation = .high
+            flag.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+        } else {
+            NSColor(calibratedWhite: 0.42, alpha: 1).setFill()
+            windowRect.fill()
+            let text = NSAttributedString(string: code, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: windowRect.height * 0.56, weight: .bold),
+                .foregroundColor: NSColor.white
+            ])
+            let textSize = text.size()
+            text.draw(at: NSPoint(x: windowRect.midX - textSize.width / 2, y: windowRect.midY - textSize.height / 2))
+        }
+        NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.16),
+            NSColor.white.withAlphaComponent(0)
+        ])?.draw(
+            from: NSPoint(x: windowRect.minX, y: windowRect.maxY),
+            to: NSPoint(x: windowRect.maxX, y: windowRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.black.withAlphaComponent(0.45).setStroke()
+        windowPath.lineWidth = max(0.35, 0.35 * s)
+        windowPath.stroke()
     }
 }

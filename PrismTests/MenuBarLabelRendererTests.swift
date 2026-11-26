@@ -87,7 +87,7 @@ final class MenuBarLabelRendererTests: XCTestCase {
     }
 
     func testArtworkFlagStylesUseTheFlagIndicator() {
-        for style in [CountryFlagStyle.pixel, .foldedSticker] {
+        for style in [CountryFlagStyle.pixel, .foldedSticker, .filmFrame, .boardingTag] {
             let value = MenuBarLabelRenderer.presentation(
                 status: .online(.preview),
                 mode: .flagAndCode,

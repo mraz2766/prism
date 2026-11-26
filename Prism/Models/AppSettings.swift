@@ -105,8 +105,10 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case square
     case foldedSticker
     case pixel
+    case filmFrame
     case capsule
     case code
+    case boardingTag
     case codeStamp
 
     var id: String { rawValue }
@@ -118,8 +120,10 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .square: String(localized: "Square flag")
         case .foldedSticker: String(localized: "Folded sticker")
         case .pixel: String(localized: "Pixel flag")
+        case .filmFrame: String(localized: "Film frame")
         case .capsule: String(localized: "Flag capsule")
         case .code: String(localized: "Flag color code")
+        case .boardingTag: String(localized: "Boarding tag")
         case .codeStamp: String(localized: "Code stamp")
         }
     }
@@ -129,6 +133,7 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .pixel: .pixel
         case .foldedSticker: .foldedSticker
+        case .filmFrame: .filmFrame
         default: nil
         }
     }

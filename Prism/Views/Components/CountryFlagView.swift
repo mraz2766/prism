@@ -69,18 +69,28 @@ struct CountryFlagView: View {
                 CountryFlagArtworkView(countryCode: countryCode, style: .pixel, width: diameter)
             case .foldedSticker:
                 CountryFlagArtworkView(countryCode: countryCode, style: .foldedSticker, width: diameter)
+            case .filmFrame:
+                CountryFlagArtworkView(countryCode: countryCode, style: .filmFrame, width: diameter)
             case .capsule:
                 CountryFlagEmblemView(countryCode: countryCode, style: .capsule, width: diameter)
-            case .code, .codeStamp:
+            case .code, .boardingTag, .codeStamp:
                 CountryCodeBadgeView(
                     countryCode: countryCode,
-                    style: style == .code ? .colorBand : .stamp,
+                    style: badgeStyle(for: style),
                     width: diameter
                 )
             }
         }
         .frame(width: containerSize.width, height: containerSize.height)
         .accessibilityLabel(accessibilityCountryName)
+    }
+
+    private func badgeStyle(for style: CountryFlagStyle) -> CountryCodeBadgeStyle {
+        switch style {
+        case .boardingTag: .boardingTag
+        case .codeStamp: .stamp
+        default: .colorBand
+        }
     }
 
     @ViewBuilder

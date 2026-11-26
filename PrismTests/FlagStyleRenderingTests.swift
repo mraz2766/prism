@@ -184,6 +184,61 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertEqual(Self.bitmap(of: again)?.tiffRepresentation, bitmap.tiffRepresentation)
     }
 
+    func testFilmFrameDrawsSprocketHolesAndFlagWindow() throws {
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .filmFrame))
+        XCTAssertEqual(image.size, NSSize(width: 26, height: 18))
+        XCTAssertFalse(image.isTemplate)
+        let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+        // 上下齿孔均真实镂空，齿孔之间保持深色哑光片基。
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 9, y: 5)).alphaComponent, 0.15)
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 9, y: 30)).alphaComponent, 0.15)
+        let filmBody = try XCTUnwrap(bitmap.colorAt(x: 13, y: 5)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(filmBody.alphaComponent, 0.9)
+        XCTAssertLessThan(filmBody.redComponent, 0.25)
+        // 中央正片画幅保留日本国旗的红日，且等比裁切不变形。
+        let disc = try XCTUnwrap(bitmap.colorAt(x: 26, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(disc.redComponent, 0.6)
+        XCTAssertLessThan(disc.greenComponent, 0.35)
+    }
+
+    func testBoardingTagDrawsSideNotchesTopColorBandAndReadableCode() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            for code in ["JP", "US", "CN", "BR"] {
+                let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
+                    for: code, style: .boardingTag, appearance: appearance
+                ))
+                XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+                XCTAssertFalse(image.isTemplate)
+                let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+                // 左右两侧齿孔缺口透明。
+                XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 2, y: 19)).alphaComponent, 0.15)
+                XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 53, y: 19)).alphaComponent, 0.15)
+                // 暖白纸面不透明。
+                let paper = try XCTUnwrap(bitmap.colorAt(x: 10, y: 14)?.usingColorSpace(.deviceRGB))
+                XCTAssertGreaterThan(paper.alphaComponent, 0.99)
+                XCTAssertGreaterThan(min(paper.redComponent, paper.greenComponent, paper.blueComponent), 0.94)
+
+                var topBandPixels = 0
+                var letterPixels = 0
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in 0..<bitmap.pixelsWide {
+                        let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                        guard pixel.alphaComponent > 0.8 else { continue }
+                        let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+                        let saturation = (channels.max() ?? 0) - (channels.min() ?? 0)
+                        if y < 10, saturation > 0.3 { topBandPixels += 1 }
+                        if (14..<42).contains(x), (12..<30).contains(y), saturation < 0.1, pixel.redComponent < 0.25 {
+                            letterPixels += 1
+                        }
+                    }
+                }
+                XCTAssertGreaterThan(topBandPixels, 10, "\(code) boarding tag lost top color band")
+                XCTAssertGreaterThan(letterPixels, 20, "\(code) boarding tag lost readable letters")
+            }
+        }
+    }
+
     func testRemovedStylesMigrateToTheDefaultFlag() throws {
         for legacy in ["waved", "postage", "emoji", "orb"] {
             let suite = "prism.tests.flag-migration.\(UUID().uuidString)"
@@ -216,7 +271,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                 XCTAssertGreaterThan(letterPixels, 20, "\(code) capsule letters lost their contrast")
             }
         }
-        for style in [CountryFlagStyle.capsule, .pixel, .foldedSticker] {
+        for style in [CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame, .boardingTag] {
             XCTAssertNil(MenuBarFlagImageFactory.flagImage(for: "invalid", style: style))
             let fallback = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "ZZ", style: style))
             XCTAssertGreaterThan(Self.opaqueCoverage(of: fallback), 0.1)
