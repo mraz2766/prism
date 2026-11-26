@@ -45,7 +45,7 @@ struct CountryFlagView: View {
     var containerSize = CGSize(width: 48, height: 48)
     var usesMenuBarCartoonLayout = false
 
-    /// 在菜单栏有限的高度内放大旗面，并保留弹窗里的轻微倾斜和旗杆。
+    /// 在菜单栏有限的高度内放大旗面，并保留端正旗面与高对比旗杆。
     static func menuBarCartoon(for countryCode: String) -> CountryFlagView {
         CountryFlagView(
             countryCode: countryCode,
@@ -65,32 +65,22 @@ struct CountryFlagView: View {
                 gradientFlag
             case .square:
                 squareFlag
-            case .pixel:
-                CountryFlagArtworkView(countryCode: countryCode, style: .pixel, width: diameter)
-            case .foldedSticker:
-                CountryFlagArtworkView(countryCode: countryCode, style: .foldedSticker, width: diameter)
-            case .filmFrame:
-                CountryFlagArtworkView(countryCode: countryCode, style: .filmFrame, width: diameter)
+            case .pixel, .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .foldingFan, .retroTV:
+                if let artworkStyle = style.artworkStyle {
+                    CountryFlagArtworkView(countryCode: countryCode, style: artworkStyle, width: diameter)
+                }
             case .capsule:
                 CountryFlagEmblemView(countryCode: countryCode, style: .capsule, width: diameter)
-            case .code, .boardingTag, .codeStamp:
+            case .code, .codeStamp:
                 CountryCodeBadgeView(
                     countryCode: countryCode,
-                    style: badgeStyle(for: style),
+                    style: style == .code ? .colorBand : .stamp,
                     width: diameter
                 )
             }
         }
         .frame(width: containerSize.width, height: containerSize.height)
         .accessibilityLabel(accessibilityCountryName)
-    }
-
-    private func badgeStyle(for style: CountryFlagStyle) -> CountryCodeBadgeStyle {
-        switch style {
-        case .boardingTag: .boardingTag
-        case .codeStamp: .stamp
-        default: .colorBand
-        }
     }
 
     @ViewBuilder
@@ -159,37 +149,35 @@ struct CountryFlagView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: diameter, height: pixelAligned(diameter * 0.64))
                         .clipped()
-                        .rotationEffect(.degrees(-3), anchor: .bottomLeading)
                         .offset(x: 1.5, y: 0.5)
                 }
                 .frame(width: containerSize.width, height: containerSize.height, alignment: .topLeading)
             } else {
-                ZStack(alignment: .bottomLeading) {
+                let poleWidth = pixelAligned(max(1.5, diameter * 0.055))
+                let poleHeight = pixelAligned(diameter * 0.76)
+                let flagHeight = pixelAligned(diameter * 0.60)
+                ZStack(alignment: .topLeading) {
                     Capsule()
-                        .fill(Color(nsColor: .secondaryLabelColor).opacity(0.65))
-                        .frame(
-                            width: pixelAligned(max(1.5, diameter * 0.055)),
-                            height: pixelAligned(diameter * 0.72)
-                        )
+                        .fill(Color.primary.opacity(0.75))
+                        .frame(width: poleWidth, height: poleHeight)
                         .offset(
-                            x: pixelAligned(diameter * 0.08),
-                            y: pixelAligned(diameter * 0.06)
+                            x: pixelAligned(diameter * 0.069 - poleWidth / 2),
+                            y: pixelAligned(diameter * 0.03)
                         )
 
                     Image(nsImage: image)
                         .resizable()
-                        .interpolation(.medium)
+                        .interpolation(.high)
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: diameter, height: pixelAligned(diameter * 0.64))
+                        .frame(width: diameter, height: flagHeight)
                         .clipped()
-                        .rotationEffect(.degrees(isCompact ? 0 : -3), anchor: .bottomLeading)
                         .shadow(
-                            color: .black.opacity(isCompact ? 0 : 0.12),
+                            color: .black.opacity(isCompact ? 0 : 0.08),
                             radius: isCompact ? 0 : 1,
                             y: isCompact ? 0 : 1
                         )
                 }
-                .frame(width: diameter, height: diameter)
+                .frame(width: diameter, height: pixelAligned(diameter * 0.80), alignment: .topLeading)
             }
         } else {
             circleFlag

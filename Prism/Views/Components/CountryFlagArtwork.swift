@@ -10,13 +10,22 @@ enum CountryFlagArtworkStyle: Sendable {
     case foldedSticker
     /// 35mm 暗色胶片底托，上下带镂空齿孔，中间嵌正片国旗画幅。
     case filmFrame
+    /// 单层暖白航空票签，保留两侧半圆缺口与票根虚线，直接印制完整国旗。
+    case boardingTag
+    /// 方形国旗封套搭配探出的黑胶唱片与国家代表色中心标。
+    case vinylRecord
+    /// 竹骨撑开的 104° 折扇扇面，带风琴折痕光影。
+    case foldingFan
+    /// 复古显像管电视外壳，内嵌微光扫描线屏幕与右侧旋钮。
+    case retroTV
 
     /// 宽高比（宽 / 高）。
     var aspectRatio: CGFloat {
         switch self {
         case .pixel: CGFloat(PixelGrid.columns) / CGFloat(PixelGrid.rows)
         case .foldedSticker: 4.0 / 3.0
-        case .filmFrame: 26.0 / 18.0
+        case .boardingTag: 28.0 / 18.0
+        case .filmFrame, .vinylRecord, .foldingFan, .retroTV: 26.0 / 18.0
         }
     }
 }
@@ -86,10 +95,19 @@ enum CountryFlagArtworkFactory {
             }
             image.isTemplate = false
             return image
-        case .filmFrame:
-            let flag = CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code)
+        case .filmFrame, .boardingTag, .vinylRecord, .foldingFan, .retroTV:
+            let flag = style == .vinylRecord
+                ? (CountryFlag.squareImage(for: code) ?? CountryFlag.gradientImage(for: code))
+                : (CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code))
             let image = NSImage(size: size, flipped: false) { rect in
-                drawFilmFrame(flag: flag, code: code, in: rect)
+                switch style {
+                case .filmFrame: drawFilmFrame(flag: flag, code: code, in: rect)
+                case .boardingTag: drawBoardingTag(flag: flag, code: code, in: rect)
+                case .vinylRecord: drawVinylRecord(flag: flag, code: code, in: rect)
+                case .foldingFan: drawFoldingFan(flag: flag, code: code, in: rect)
+                case .retroTV: drawRetroTV(flag: flag, code: code, in: rect)
+                case .pixel, .foldedSticker: break
+                }
                 return true
             }
             image.isTemplate = false
@@ -97,16 +115,17 @@ enum CountryFlagArtworkFactory {
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸占满 24×18pt；胶片占满 26×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸 24×18pt；胶片/唱片/折扇/电视 26×18pt；票签 28×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 18)
         case .foldedSticker: NSSize(width: 24, height: 18)
-        case .filmFrame: NSSize(width: 26, height: 18)
+        case .filmFrame, .vinylRecord, .foldingFan, .retroTV: NSSize(width: 26, height: 18)
+        case .boardingTag: NSSize(width: 28, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
-        case .foldedSticker, .filmFrame: canvas
+        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .foldingFan, .retroTV: canvas
         }
         guard let flag = image(for: countryCode, style: style, size: flagSize) else { return nil }
         let image = NSImage(size: canvas, flipped: false) { _ in
@@ -471,27 +490,7 @@ enum CountryFlagArtworkFactory {
         let windowPath = NSBezierPath(roundedRect: windowRect, xRadius: 0.65 * s, yRadius: 0.65 * s)
         NSGraphicsContext.saveGraphicsState()
         windowPath.addClip()
-        if let flag, flag.size.width > 0, flag.size.height > 0 {
-            let scale = max(windowRect.width / flag.size.width, windowRect.height / flag.size.height)
-            let drawSize = NSSize(width: flag.size.width * scale, height: flag.size.height * scale)
-            let drawRect = NSRect(
-                x: windowRect.midX - drawSize.width / 2,
-                y: windowRect.midY - drawSize.height / 2,
-                width: drawSize.width,
-                height: drawSize.height
-            )
-            NSGraphicsContext.current?.imageInterpolation = .high
-            flag.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
-        } else {
-            NSColor(calibratedWhite: 0.42, alpha: 1).setFill()
-            windowRect.fill()
-            let text = NSAttributedString(string: code, attributes: [
-                .font: NSFont.monospacedSystemFont(ofSize: windowRect.height * 0.56, weight: .bold),
-                .foregroundColor: NSColor.white
-            ])
-            let textSize = text.size()
-            text.draw(at: NSPoint(x: windowRect.midX - textSize.width / 2, y: windowRect.midY - textSize.height / 2))
-        }
+        drawAspectFilledFlag(flag, code: code, in: windowRect)
         NSGradient(colors: [
             NSColor.white.withAlphaComponent(0.16),
             NSColor.white.withAlphaComponent(0)
@@ -505,5 +504,454 @@ enum CountryFlagArtworkFactory {
         NSColor.black.withAlphaComponent(0.45).setStroke()
         windowPath.lineWidth = max(0.35, 0.35 * s)
         windowPath.stroke()
+    }
+
+    // MARK: 通用等比裁切满铺与缺省回退
+
+    private static func drawAspectFilledFlag(_ flag: NSImage?, code: String, in targetRect: NSRect) {
+        if let flag, flag.size.width > 0, flag.size.height > 0 {
+            let scale = max(targetRect.width / flag.size.width, targetRect.height / flag.size.height)
+            let drawSize = NSSize(width: flag.size.width * scale, height: flag.size.height * scale)
+            let drawRect = NSRect(
+                x: targetRect.midX - drawSize.width / 2,
+                y: targetRect.midY - drawSize.height / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            NSGraphicsContext.current?.imageInterpolation = .high
+            flag.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+        } else {
+            NSColor(calibratedWhite: 0.42, alpha: 1).setFill()
+            targetRect.fill()
+            let text = NSAttributedString(string: code, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: targetRect.height * 0.56, weight: .bold),
+                .foregroundColor: NSColor.white
+            ])
+            let textSize = text.size()
+            text.draw(at: NSPoint(
+                x: targetRect.midX - textSize.width / 2,
+                y: targetRect.midY - textSize.height / 2
+            ))
+        }
+    }
+
+    // MARK: 单层航空票签
+
+    private static func drawBoardingTag(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 28
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        // 外层票面：暖白底托 + 左右居中半圆齿孔缺口。
+        let outerRect = ptRect(0.75, 1.5, 26.5, 15.0)
+        let r = 2.6 * s
+        let notchR = 1.5 * s
+        let notchY = rect.minY + 9.0 * sy
+        let outerPath = NSBezierPath()
+        outerPath.move(to: NSPoint(x: outerRect.minX + r, y: outerRect.minY))
+        outerPath.line(to: NSPoint(x: outerRect.maxX - r, y: outerRect.minY))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.maxX - r, y: outerRect.minY + r),
+            radius: r, startAngle: 270, endAngle: 360, clockwise: false
+        )
+        outerPath.line(to: NSPoint(x: outerRect.maxX, y: notchY - notchR))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.maxX, y: notchY),
+            radius: notchR, startAngle: 270, endAngle: 90, clockwise: true
+        )
+        outerPath.line(to: NSPoint(x: outerRect.maxX, y: outerRect.maxY - r))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.maxX - r, y: outerRect.maxY - r),
+            radius: r, startAngle: 0, endAngle: 90, clockwise: false
+        )
+        outerPath.line(to: NSPoint(x: outerRect.minX + r, y: outerRect.maxY))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.minX + r, y: outerRect.maxY - r),
+            radius: r, startAngle: 90, endAngle: 180, clockwise: false
+        )
+        outerPath.line(to: NSPoint(x: outerRect.minX, y: notchY + notchR))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.minX, y: notchY),
+            radius: notchR, startAngle: 90, endAngle: 270, clockwise: true
+        )
+        outerPath.line(to: NSPoint(x: outerRect.minX, y: outerRect.minY + r))
+        outerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.minX + r, y: outerRect.minY + r),
+            radius: r, startAngle: 180, endAngle: 270, clockwise: false
+        )
+        outerPath.close()
+
+        NSColor(calibratedRed: 0.973, green: 0.965, blue: 0.941, alpha: 1).setFill()
+        outerPath.fill()
+
+        // 内层单层旗面：沿齿孔保持等距纸边，右侧压一条轻盈票根虚线。
+        let innerRect = ptRect(1.65, 2.35, 24.7, 13.3)
+        let innerR = 1.75 * s
+        let innerNotchR = 2.35 * s
+        let theta = acos(0.90 / 2.35) * 180 / .pi
+        let innerPath = NSBezierPath()
+        innerPath.move(to: NSPoint(x: innerRect.minX + innerR, y: innerRect.minY))
+        innerPath.line(to: NSPoint(x: innerRect.maxX - innerR, y: innerRect.minY))
+        innerPath.appendArc(
+            withCenter: NSPoint(x: innerRect.maxX - innerR, y: innerRect.minY + innerR),
+            radius: innerR, startAngle: 270, endAngle: 360, clockwise: false
+        )
+        innerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.maxX, y: notchY),
+            radius: innerNotchR, startAngle: 180 + theta, endAngle: 180 - theta, clockwise: true
+        )
+        innerPath.line(to: NSPoint(x: innerRect.maxX, y: innerRect.maxY - innerR))
+        innerPath.appendArc(
+            withCenter: NSPoint(x: innerRect.maxX - innerR, y: innerRect.maxY - innerR),
+            radius: innerR, startAngle: 0, endAngle: 90, clockwise: false
+        )
+        innerPath.line(to: NSPoint(x: innerRect.minX + innerR, y: innerRect.maxY))
+        innerPath.appendArc(
+            withCenter: NSPoint(x: innerRect.minX + innerR, y: innerRect.maxY - innerR),
+            radius: innerR, startAngle: 90, endAngle: 180, clockwise: false
+        )
+        innerPath.appendArc(
+            withCenter: NSPoint(x: outerRect.minX, y: notchY),
+            radius: innerNotchR, startAngle: theta, endAngle: -theta, clockwise: true
+        )
+        innerPath.line(to: NSPoint(x: innerRect.minX, y: innerRect.minY + innerR))
+        innerPath.appendArc(
+            withCenter: NSPoint(x: innerRect.minX + innerR, y: innerRect.minY + innerR),
+            radius: innerR, startAngle: 180, endAngle: 270, clockwise: false
+        )
+        innerPath.close()
+
+        NSGraphicsContext.saveGraphicsState()
+        innerPath.addClip()
+        drawAspectFilledFlag(flag, code: code, in: innerRect)
+        let stubPattern: [CGFloat] = [0.9 * s, 0.9 * s]
+        let stubLine = NSBezierPath()
+        stubLine.move(to: pt(21.6, 2.4))
+        stubLine.line(to: pt(21.6, 15.6))
+        stubLine.setLineDash(stubPattern, count: 2, phase: 0)
+        NSColor.white.withAlphaComponent(0.50).setStroke()
+        stubLine.lineWidth = max(0.45, 0.5 * s)
+        stubLine.stroke()
+        NSColor.black.withAlphaComponent(0.24).setStroke()
+        stubLine.lineWidth = max(0.35, 0.4 * s)
+        stubLine.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.black.withAlphaComponent(0.12).setStroke()
+        innerPath.lineWidth = max(0.3, 0.3 * s)
+        innerPath.stroke()
+
+        NSColor(calibratedRed: 0.698, green: 0.714, blue: 0.686, alpha: 1).setStroke()
+        outerPath.lineWidth = max(0.5, 0.55 * s)
+        outerPath.stroke()
+    }
+
+    // MARK: 黑胶唱片
+
+    private static func drawVinylRecord(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 26
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        // 1. 右侧探出的黑胶唱片与中心镂空轴孔。
+        let discCenter = pt(16.8, 9.0)
+        let outerR = 7.0 * s
+        let spindleR = 0.58 * s
+        let discRect = NSRect(x: discCenter.x - outerR, y: discCenter.y - outerR, width: outerR * 2, height: outerR * 2)
+        let spindleRect = NSRect(x: discCenter.x - spindleR, y: discCenter.y - spindleR, width: spindleR * 2, height: spindleR * 2)
+        let discPath = NSBezierPath(ovalIn: discRect)
+        discPath.append(NSBezierPath(ovalIn: spindleRect))
+        discPath.windingRule = .evenOdd
+
+        NSGraphicsContext.saveGraphicsState()
+        discPath.addClip()
+        NSColor(calibratedRed: 0.090, green: 0.094, blue: 0.110, alpha: 1).setFill()
+        discRect.fill()
+
+        // 两条对称的斜向唱片反光带。
+        NSColor.white.withAlphaComponent(0.14).setFill()
+        for points in [
+            [discCenter, pt(21.8, 14.0), pt(23.2, 11.9)],
+            [discCenter, pt(11.8, 4.0), pt(10.4, 6.1)]
+        ] {
+            let wedge = NSBezierPath()
+            wedge.move(to: points[0])
+            wedge.line(to: points[1])
+            wedge.line(to: points[2])
+            wedge.close()
+            wedge.fill()
+        }
+
+        // 同心音轨细纹。
+        NSColor.white.withAlphaComponent(0.11).setStroke()
+        for grooveR in [5.9, 4.9, 3.9] as [CGFloat] {
+            let r = grooveR * s
+            let groove = NSBezierPath(ovalIn: NSRect(x: discCenter.x - r, y: discCenter.y - r, width: r * 2, height: r * 2))
+            groove.lineWidth = max(0.28, 0.3 * s)
+            groove.stroke()
+        }
+
+        // 封套投影压在黑胶左侧。
+        NSColor.black.withAlphaComponent(0.28).setFill()
+        ptRect(14.8, 2.3, 2.2, 13.4).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let outerDiscRing = NSBezierPath(ovalIn: discRect)
+        NSColor.white.withAlphaComponent(0.20).setStroke()
+        outerDiscRing.lineWidth = max(0.35, 0.38 * s)
+        outerDiscRing.stroke()
+
+        // 唱片中心国旗主色标签。
+        let labelR = 2.45 * s
+        let labelRect = NSRect(x: discCenter.x - labelR, y: discCenter.y - labelR, width: labelR * 2, height: labelR * 2)
+        let labelPath = NSBezierPath(ovalIn: labelRect)
+        labelPath.append(NSBezierPath(ovalIn: spindleRect))
+        labelPath.windingRule = .evenOdd
+        CountryCodeBadgeImageFactory.primaryAccentColor(for: code).setFill()
+        labelPath.fill()
+
+        let labelRing = NSBezierPath(ovalIn: labelRect)
+        NSColor.white.withAlphaComponent(0.35).setStroke()
+        labelRing.lineWidth = max(0.28, 0.3 * s)
+        labelRing.stroke()
+
+        let spindleRing = NSBezierPath(ovalIn: spindleRect)
+        NSColor.white.withAlphaComponent(0.40).setStroke()
+        spindleRing.lineWidth = max(0.25, 0.25 * s)
+        spindleRing.stroke()
+
+        // 2. 左侧 1:1 专辑封套印制国旗。
+        let sleeveRect = ptRect(1.8, 2.0, 14.0, 14.0)
+        let sleevePath = NSBezierPath(roundedRect: sleeveRect, xRadius: 1.2 * s, yRadius: 1.2 * s)
+        NSGraphicsContext.saveGraphicsState()
+        sleevePath.addClip()
+        drawAspectFilledFlag(flag, code: code, in: sleeveRect)
+        NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.18),
+            NSColor.white.withAlphaComponent(0)
+        ])?.draw(
+            from: NSPoint(x: sleeveRect.minX, y: sleeveRect.maxY),
+            to: NSPoint(x: sleeveRect.maxX, y: sleeveRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        let insetPath = NSBezierPath(
+            roundedRect: sleeveRect.insetBy(dx: 0.3 * s, dy: 0.3 * s),
+            xRadius: 0.95 * s,
+            yRadius: 0.95 * s
+        )
+        NSColor.white.withAlphaComponent(0.25).setStroke()
+        insetPath.lineWidth = max(0.28, 0.3 * s)
+        insetPath.stroke()
+
+        NSColor.black.withAlphaComponent(0.35).setStroke()
+        sleevePath.lineWidth = max(0.4, 0.45 * s)
+        sleevePath.stroke()
+    }
+
+    // MARK: 折扇扇面
+
+    private static func drawFoldingFan(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 26
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        let pivot = pt(13.0, 1.8)
+        let startDeg: CGFloat = 38
+        let endDeg: CGFloat = 142
+        let rOut = 14.6 * s
+        let rIn = 4.6 * s
+        let rRib = 5.2 * s
+        let step = (endDeg - startDeg) / 6
+
+        func polar(_ r: CGFloat, _ deg: CGFloat) -> NSPoint {
+            let rad = deg * .pi / 180
+            return NSPoint(x: pivot.x + r * cos(rad), y: pivot.y + r * sin(rad))
+        }
+
+        // 1. 7 根竹制扇骨。
+        for i in 0...6 {
+            let deg = startDeg + CGFloat(i) * step
+            let ribEnd = polar(rRib, deg)
+            let rib = NSBezierPath()
+            rib.move(to: pivot)
+            rib.line(to: ribEnd)
+            rib.lineCapStyle = .round
+            NSColor(calibratedRed: 0.31, green: 0.23, blue: 0.13, alpha: 0.45).setStroke()
+            rib.lineWidth = max(0.85, 0.95 * s)
+            rib.stroke()
+            NSColor(calibratedRed: 0.788, green: 0.651, blue: 0.459, alpha: 1).setStroke()
+            rib.lineWidth = max(0.55, 0.62 * s)
+            rib.stroke()
+        }
+
+        // 2. 104° 扇面与风琴折痕光影。
+        let sectorPath = NSBezierPath()
+        sectorPath.move(to: polar(rOut, startDeg))
+        sectorPath.appendArc(withCenter: pivot, radius: rOut, startAngle: startDeg, endAngle: endDeg, clockwise: false)
+        sectorPath.line(to: polar(rIn, endDeg))
+        sectorPath.appendArc(withCenter: pivot, radius: rIn, startAngle: endDeg, endAngle: startDeg, clockwise: true)
+        sectorPath.close()
+
+        NSGraphicsContext.saveGraphicsState()
+        sectorPath.addClip()
+        drawAspectFilledFlag(flag, code: code, in: ptRect(1.2, 4.0, 23.6, 12.6))
+        for i in 0..<6 {
+            let degA = startDeg + CGFloat(i) * step
+            let degB = startDeg + CGFloat(i + 1) * step
+            let wedge = NSBezierPath()
+            wedge.move(to: pivot)
+            wedge.line(to: polar(rOut + 0.5 * s, degA))
+            wedge.line(to: polar(rOut + 0.5 * s, degB))
+            wedge.close()
+            (i % 2 == 0 ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.11)).setFill()
+            wedge.fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor(calibratedRed: 0.216, green: 0.173, blue: 0.118, alpha: 0.45).setStroke()
+        sectorPath.lineJoinStyle = .round
+        sectorPath.lineWidth = max(0.4, 0.45 * s)
+        sectorPath.stroke()
+
+        // 3. 扇轴铜钉。
+        let rivetCenter = pt(13.0, 2.1)
+        let rivetR = 0.85 * s
+        let rivet = NSBezierPath(ovalIn: NSRect(
+            x: rivetCenter.x - rivetR, y: rivetCenter.y - rivetR, width: rivetR * 2, height: rivetR * 2
+        ))
+        NSColor(calibratedRed: 0.847, green: 0.710, blue: 0.416, alpha: 1).setFill()
+        rivet.fill()
+        NSColor(calibratedRed: 0.275, green: 0.196, blue: 0.078, alpha: 0.50).setStroke()
+        rivet.lineWidth = max(0.3, 0.35 * s)
+        rivet.stroke()
+    }
+
+    // MARK: 显像管电视
+
+    private static func drawRetroTV(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 26
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        // 1. 底座支脚与米灰外壳。
+        NSColor(calibratedRed: 0.227, green: 0.243, blue: 0.278, alpha: 1).setFill()
+        for footX in [5.0, 18.6] as [CGFloat] {
+            NSBezierPath(roundedRect: ptRect(footX, 1.3, 2.4, 1.1), xRadius: 0.4 * s, yRadius: 0.4 * s).fill()
+        }
+
+        let cabinetRect = ptRect(2.0, 2.1, 22.0, 14.5)
+        let cabinetPath = NSBezierPath(roundedRect: cabinetRect, xRadius: 2.3 * s, yRadius: 2.3 * s)
+        NSGraphicsContext.saveGraphicsState()
+        cabinetPath.addClip()
+        NSGradient(colors: [
+            NSColor(calibratedRed: 0.937, green: 0.925, blue: 0.894, alpha: 1),
+            NSColor(calibratedRed: 0.831, green: 0.812, blue: 0.761, alpha: 1)
+        ])?.draw(
+            from: NSPoint(x: cabinetRect.midX, y: cabinetRect.maxY),
+            to: NSPoint(x: cabinetRect.midX, y: cabinetRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor(calibratedRed: 0.216, green: 0.196, blue: 0.165, alpha: 0.48).setStroke()
+        cabinetPath.lineWidth = max(0.45, 0.5 * s)
+        cabinetPath.stroke()
+
+        // 2. 深色显像管边框与 CRT 屏幕。
+        let bezelPath = NSBezierPath(roundedRect: ptRect(3.2, 3.3, 15.3, 12.1), xRadius: 1.8 * s, yRadius: 1.8 * s)
+        NSColor(calibratedRed: 0.137, green: 0.149, blue: 0.180, alpha: 1).setFill()
+        bezelPath.fill()
+
+        let screenRect = ptRect(3.85, 3.95, 14.0, 10.8)
+        let screenPath = NSBezierPath(roundedRect: screenRect, xRadius: 1.35 * s, yRadius: 1.35 * s)
+        NSGraphicsContext.saveGraphicsState()
+        screenPath.addClip()
+        drawAspectFilledFlag(flag, code: code, in: screenRect)
+
+        NSColor.black.withAlphaComponent(0.12).setFill()
+        let scanStep = 1.2 * sy
+        var scanY = screenRect.minY + 0.4 * sy
+        while scanY < screenRect.maxY {
+            NSRect(x: screenRect.minX, y: scanY, width: screenRect.width, height: 0.4 * sy).fill()
+            scanY += scanStep
+        }
+
+        NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.22),
+            NSColor.white.withAlphaComponent(0)
+        ])?.draw(
+            from: NSPoint(x: screenRect.minX, y: screenRect.maxY),
+            to: NSPoint(x: screenRect.maxX, y: screenRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.black.withAlphaComponent(0.35).setStroke()
+        screenPath.lineWidth = max(0.32, 0.35 * s)
+        screenPath.stroke()
+
+        // 3. 右侧旋钮、扬声器栅格与电源指示灯。
+        let dialR = 1.2 * s
+        let dials: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (21.1, 12.9, 21.85, 13.6),
+            (21.1, 9.7, 20.4, 10.4)
+        ]
+        for (cx, cy, tx, ty) in dials {
+            let center = pt(cx, cy)
+            let dial = NSBezierPath(ovalIn: NSRect(x: center.x - dialR, y: center.y - dialR, width: dialR * 2, height: dialR * 2))
+            NSColor(calibratedRed: 0.294, green: 0.314, blue: 0.357, alpha: 1).setFill()
+            dial.fill()
+            NSColor.black.withAlphaComponent(0.35).setStroke()
+            dial.lineWidth = max(0.28, 0.3 * s)
+            dial.stroke()
+
+            let tick = NSBezierPath()
+            tick.move(to: center)
+            tick.line(to: pt(tx, ty))
+            tick.lineCapStyle = .round
+            NSColor.white.withAlphaComponent(0.75).setStroke()
+            tick.lineWidth = max(0.3, 0.35 * s)
+            tick.stroke()
+        }
+
+        NSColor(calibratedRed: 0.235, green: 0.216, blue: 0.188, alpha: 0.45).setStroke()
+        for slitY in [6.8, 5.8, 4.8] as [CGFloat] {
+            let slit = NSBezierPath()
+            slit.move(to: pt(19.9, slitY))
+            slit.line(to: pt(22.3, slitY))
+            slit.lineCapStyle = .round
+            slit.lineWidth = max(0.4, 0.45 * s)
+            slit.stroke()
+        }
+
+        let ledCenter = pt(21.1, 3.6)
+        let ledR = 0.45 * s
+        NSColor(calibratedRed: 0.204, green: 0.780, blue: 0.349, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: ledCenter.x - ledR, y: ledCenter.y - ledR, width: ledR * 2, height: ledR * 2)).fill()
     }
 }

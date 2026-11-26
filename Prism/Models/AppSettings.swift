@@ -106,9 +106,12 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case foldedSticker
     case pixel
     case filmFrame
+    case boardingTag
+    case vinylRecord
+    case foldingFan
+    case retroTV
     case capsule
     case code
-    case boardingTag
     case codeStamp
 
     var id: String { rawValue }
@@ -121,9 +124,12 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .foldedSticker: String(localized: "Folded sticker")
         case .pixel: String(localized: "Pixel flag")
         case .filmFrame: String(localized: "Film frame")
+        case .boardingTag: String(localized: "Boarding tag")
+        case .vinylRecord: String(localized: "Vinyl record")
+        case .foldingFan: String(localized: "Folding fan")
+        case .retroTV: String(localized: "Retro TV")
         case .capsule: String(localized: "Flag capsule")
         case .code: String(localized: "Flag color code")
-        case .boardingTag: String(localized: "Boarding tag")
         case .codeStamp: String(localized: "Code stamp")
         }
     }
@@ -134,6 +140,10 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .pixel: .pixel
         case .foldedSticker: .foldedSticker
         case .filmFrame: .filmFrame
+        case .boardingTag: .boardingTag
+        case .vinylRecord: .vinylRecord
+        case .foldingFan: .foldingFan
+        case .retroTV: .retroTV
         default: nil
         }
     }

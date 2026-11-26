@@ -3,7 +3,10 @@
   "strings" : {
     "Boarding tag" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"航空票签"}}}},
     "Film frame" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"胶片画幅"}}}},
+    "Folding fan" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"折扇扇面"}}}},
     "Folded sticker" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"折角贴纸"}}}},
+    "Retro TV" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"显像管电视"}}}},
+    "Vinyl record" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"黑胶唱片"}}}},
     "Approximate location" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"位置为近似值"}}}},
     "Copy version" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"拷贝版本信息"}}}},
     "Pixel flag" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"像素国旗"}}}},

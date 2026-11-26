@@ -201,42 +201,74 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertLessThan(disc.greenComponent, 0.35)
     }
 
-    func testBoardingTagDrawsSideNotchesTopColorBandAndReadableCode() throws {
-        for name in [NSAppearance.Name.aqua, .darkAqua] {
-            let appearance = try XCTUnwrap(NSAppearance(named: name))
-            for code in ["JP", "US", "CN", "BR"] {
-                let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
-                    for: code, style: .boardingTag, appearance: appearance
-                ))
-                XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
-                XCTAssertFalse(image.isTemplate)
-                let bitmap = try XCTUnwrap(Self.bitmap(of: image))
-                // 左右两侧齿孔缺口透明。
-                XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 2, y: 19)).alphaComponent, 0.15)
-                XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 53, y: 19)).alphaComponent, 0.15)
-                // 暖白纸面不透明。
-                let paper = try XCTUnwrap(bitmap.colorAt(x: 10, y: 14)?.usingColorSpace(.deviceRGB))
-                XCTAssertGreaterThan(paper.alphaComponent, 0.99)
-                XCTAssertGreaterThan(min(paper.redComponent, paper.greenComponent, paper.blueComponent), 0.94)
+    func testBoardingTagDrawsSingleLayerFlagWithSideNotches() throws {
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .boardingTag))
+        XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+        XCTAssertFalse(image.isTemplate)
+        let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+        // 左右两侧齿孔缺口透明。
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 2, y: 18)).alphaComponent, 0.15)
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 53, y: 18)).alphaComponent, 0.15)
+        // 单层满铺日本国旗：中央为红日，左侧为白底。
+        let disc = try XCTUnwrap(bitmap.colorAt(x: 28, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(disc.redComponent, 0.6)
+        XCTAssertLessThan(disc.greenComponent, 0.35)
+        let field = try XCTUnwrap(bitmap.colorAt(x: 12, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(field.alphaComponent, 0.99)
+        XCTAssertGreaterThan(min(field.redComponent, field.greenComponent, field.blueComponent), 0.92)
+    }
 
-                var topBandPixels = 0
-                var letterPixels = 0
-                for y in 0..<bitmap.pixelsHigh {
-                    for x in 0..<bitmap.pixelsWide {
-                        let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
-                        guard pixel.alphaComponent > 0.8 else { continue }
-                        let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
-                        let saturation = (channels.max() ?? 0) - (channels.min() ?? 0)
-                        if y < 10, saturation > 0.3 { topBandPixels += 1 }
-                        if (14..<42).contains(x), (12..<30).contains(y), saturation < 0.1, pixel.redComponent < 0.25 {
-                            letterPixels += 1
-                        }
-                    }
+    func testCartoonFlagRendersUprightWithoutTilt() throws {
+        let appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+        let source = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
+            for: "JP", style: .cartoon, appearance: appearance
+        ))
+        let image = MenuBarIconLayout.alignedImage(source)
+        let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+        func topBorderY(at x: Int) throws -> Int {
+            for y in 0..<12 {
+                let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                if pixel.alphaComponent > 0.7, pixel.redComponent < 0.25 {
+                    return y
                 }
-                XCTAssertGreaterThan(topBandPixels, 10, "\(code) boarding tag lost top color band")
-                XCTAssertGreaterThan(letterPixels, 20, "\(code) boarding tag lost readable letters")
             }
+            XCTFail("Missing top border at x=\(x)")
+            return -1
         }
+        let leftTopY = try topBorderY(at: 16)
+        let rightTopY = try topBorderY(at: 40)
+        XCTAssertLessThanOrEqual(abs(leftTopY - rightTopY), 1)
+    }
+
+    func testVinylRecordFoldingFanAndRetroTVDrawDistinctSilhouettes() throws {
+        let vinyl = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .vinylRecord))
+        XCTAssertEqual(vinyl.size, NSSize(width: 26, height: 18))
+        let vinylBitmap = try XCTUnwrap(Self.bitmap(of: vinyl))
+        let sleeveDisc = try XCTUnwrap(vinylBitmap.colorAt(x: 18, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(sleeveDisc.redComponent, 0.6)
+        XCTAssertLessThan(sleeveDisc.greenComponent, 0.35)
+        let recordGroove = try XCTUnwrap(vinylBitmap.colorAt(x: 44, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(recordGroove.alphaComponent, 0.9)
+        XCTAssertLessThan(recordGroove.redComponent, 0.25)
+        XCTAssertLessThan(try XCTUnwrap(vinylBitmap.colorAt(x: 49, y: 3)).alphaComponent, 0.15)
+
+        let fan = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .foldingFan))
+        XCTAssertEqual(fan.size, NSSize(width: 26, height: 18))
+        let fanBitmap = try XCTUnwrap(Self.bitmap(of: fan))
+        let fanDisc = try XCTUnwrap(fanBitmap.colorAt(x: 26, y: 16)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(fanDisc.redComponent, 0.55)
+        XCTAssertLessThan(fanDisc.greenComponent, 0.4)
+        XCTAssertLessThan(try XCTUnwrap(fanBitmap.colorAt(x: 3, y: 33)).alphaComponent, 0.15)
+
+        let tv = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .retroTV))
+        XCTAssertEqual(tv.size, NSSize(width: 26, height: 18))
+        let tvBitmap = try XCTUnwrap(Self.bitmap(of: tv))
+        let screenDisc = try XCTUnwrap(tvBitmap.colorAt(x: 22, y: 17)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(screenDisc.redComponent, 0.55)
+        XCTAssertLessThan(screenDisc.greenComponent, 0.4)
+        let powerLED = try XCTUnwrap(tvBitmap.colorAt(x: 42, y: 29)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(powerLED.greenComponent, 0.6)
+        XCTAssertLessThan(try XCTUnwrap(tvBitmap.colorAt(x: 26, y: 35)).alphaComponent, 0.15)
     }
 
     func testRemovedStylesMigrateToTheDefaultFlag() throws {
@@ -271,7 +303,10 @@ final class FlagStyleRenderingTests: XCTestCase {
                 XCTAssertGreaterThan(letterPixels, 20, "\(code) capsule letters lost their contrast")
             }
         }
-        for style in [CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame, .boardingTag] {
+        for style in [
+            CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame,
+            .boardingTag, .vinylRecord, .foldingFan, .retroTV
+        ] {
             XCTAssertNil(MenuBarFlagImageFactory.flagImage(for: "invalid", style: style))
             let fallback = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "ZZ", style: style))
             XCTAssertGreaterThan(Self.opaqueCoverage(of: fallback), 0.1)
