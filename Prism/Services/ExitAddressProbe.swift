@@ -24,10 +24,10 @@ struct IPifyExitAddressProbe: ExitAddressProbing {
 
     init(
         client: any HTTPClient = URLSessionHTTPClient(
-            requestTimeout: 2,
+            requestTimeout: 4,
             // 复用 TLS 连接，避免每轮轮询都重新握手；网络/代理变化与探测失败时会主动废弃连接，
-            // 30 秒上限兜底代理软件切换节点但系统未发出事件的情况。
-            sessionLifetime: .rotating(maxAge: 30)
+            // 60 秒上限兜底代理软件切换节点但系统未发出事件的情况。
+            sessionLifetime: .rotating(maxAge: 60)
         ),
         ipv4Endpoint: URL? = nil,
         ipv6Endpoint: URL? = nil,
@@ -90,7 +90,7 @@ struct IPifyExitAddressProbe: ExitAddressProbing {
 
     private func fetch(endpoint: URL, family: AddressFamily) async throws -> String {
         var request = URLRequest(url: endpoint)
-        request.timeoutInterval = 1
+        request.timeoutInterval = 3
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("no-store, no-cache", forHTTPHeaderField: "Cache-Control")
         let response = try await client.data(for: request)

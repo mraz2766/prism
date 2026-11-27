@@ -6,6 +6,15 @@ enum ExitSource: String, Codable, Equatable, Sendable {
     case domesticFallback
     case unknown
 
+    var isDomesticFallback: Bool { self == .domesticFallback }
+
+    func representsSamePath(as other: ExitSource) -> Bool {
+        if self == .unknown || other == .unknown {
+            return self == other
+        }
+        return isDomesticFallback == other.isDomesticFallback
+    }
+
     var label: String {
         switch self {
         case .overseasIPv4, .overseasIPv6: String(localized: "Overseas exit probe")

@@ -42,9 +42,16 @@ struct NetworkInfo: Codable, Equatable, Sendable, Identifiable {
     }
 
     var id: String {
-        [addresses.ipv4, addresses.ipv6, location.countryCode, network.asn.map(String.init)]
+        [addresses.preferredForLookup, location.countryCode, network.asn.map(String.init)]
             .compactMap { $0 }
             .joined(separator: "|")
+    }
+
+    func representsSameExit(as other: NetworkInfo) -> Bool {
+        addresses.representsSameExit(as: other.addresses) &&
+        exitSource.representsSamePath(as: other.exitSource) &&
+        location.countryCode == other.location.countryCode &&
+        network.asn == other.network.asn
     }
 
     func updatingCheckedAt(_ date: Date) -> NetworkInfo {

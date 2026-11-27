@@ -211,7 +211,7 @@ final class AppEnvironment {
                 networkTestViewModel.observedExitChanged(current.addresses)
                 let old = previous
                 previous = current
-                if let old, old.id != current.id {
+                if let old, !old.representsSameExit(as: current) {
                     domesticIPv4ViewModel.refreshIfStale()
                     if settings.changeNotificationsEnabled {
                         await notificationService.notify(

@@ -364,6 +364,82 @@ final class RealtimeExitMonitorTests: XCTestCase {
         XCTAssertEqual(geoCalls, 0)
     }
 
+    func testPeriodicRefreshPreservesExistingIPv6AndSkipsHistoryWhenIPv6TimesOut() async throws {
+        let cached = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: "2001:db8::10"),
+            location: NetworkInfo.preview.location,
+            network: NetworkInfo.preview.network,
+            privacy: .notDetected,
+            providerIdentifier: "fixture",
+            routeMode: .unknown,
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let harness = makeHarness(cached: cached)
+        let dualStack = ExitObservation(
+            addresses: cached.addresses,
+            source: .overseasIPv4,
+            routeMode: .unknown
+        )
+        let droppedV6 = ExitObservation(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: nil),
+            source: .overseasIPv4,
+            routeMode: .unknown
+        )
+        let monitor = RealtimeExitMonitor(
+            probe: SequenceObservationProbe(observations: [dualStack, droppedV6]),
+            lookupService: harness.lookup
+        )
+
+        await monitor.refreshNow(showLoading: false)
+        await monitor.refreshNow(showLoading: false)
+
+        let info = await harness.lookup.snapshot().info
+        XCTAssertEqual(info?.addresses, cached.addresses)
+        let history = await harness.history.snapshot()
+        XCTAssertEqual(history.count, 1)
+    }
+
+    func testPollKeepsCurrentIPv4WithoutVerifyingWhenIPv4TimesOutOnSameIPv6() async throws {
+        let cached = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: "2001:db8::10"),
+            location: NetworkInfo.preview.location,
+            network: NetworkInfo.preview.network,
+            privacy: .notDetected,
+            providerIdentifier: "fixture",
+            routeMode: .unknown,
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let harness = makeHarness(cached: cached)
+        let dualStack = ExitObservation(
+            addresses: cached.addresses,
+            source: .overseasIPv4,
+            routeMode: .unknown
+        )
+        let degradedToV6 = ExitObservation(
+            addresses: IPAddressSet(ipv4: nil, ipv6: "2001:db8::10"),
+            source: .overseasIPv6,
+            routeMode: .unknown
+        )
+        let monitor = RealtimeExitMonitor(
+            probe: SequenceObservationProbe(observations: [dualStack, degradedToV6]),
+            lookupService: harness.lookup
+        )
+
+        await monitor.refreshNow(showLoading: false)
+        await monitor.pollNow()
+
+        guard case .online(let info) = await harness.lookup.snapshot() else {
+            return XCTFail("Degrading to the same exit IPv6 must keep the online IPv4 status")
+        }
+        XCTAssertEqual(info.addresses, cached.addresses)
+        let geoCalls = await harness.geo.callCount
+        let history = await harness.history.snapshot()
+        XCTAssertEqual(geoCalls, 1)
+        XCTAssertEqual(history.count, 1)
+    }
+
     private func makeHarness(cached: NetworkInfo) -> MonitorHarness {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

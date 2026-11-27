@@ -60,4 +60,53 @@ final class ExitStabilizerTests: XCTestCase {
 
         XCTAssertEqual(stabilizer.evaluate(observation, currentInfo: current), .confirmed(observation))
     }
+
+    func testIPv4TimeoutDegradingToSameExitIPv6DoesNotTriggerPendingChange() {
+        var stabilizer = ExitStabilizer()
+        let current = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: "2001:db8::10"),
+            location: .unavailable,
+            network: .unavailable,
+            privacy: .unavailable,
+            providerIdentifier: "",
+            routeMode: .unknown,
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let degraded = ExitObservation(
+            addresses: IPAddressSet(ipv4: nil, ipv6: "2001:db8::10"),
+            source: .overseasIPv6,
+            routeMode: .unknown
+        )
+        XCTAssertEqual(stabilizer.evaluate(degraded, currentInfo: current), .unchanged)
+
+        let other = ExitObservation(
+            addresses: IPAddressSet(ipv4: "203.0.113.99", ipv6: nil),
+            source: .overseasIPv4,
+            routeMode: .unknown
+        )
+        XCTAssertEqual(stabilizer.evaluate(other, currentInfo: current), .pending(other))
+        XCTAssertEqual(stabilizer.evaluate(degraded, currentInfo: current), .cancelled)
+    }
+
+    func testIPv6OnlyExitRecoveringIPv4StillConfirmsUpdate() {
+        var stabilizer = ExitStabilizer()
+        let current = NetworkInfo(
+            addresses: IPAddressSet(ipv4: nil, ipv6: "2001:db8::10"),
+            location: .unavailable,
+            network: .unavailable,
+            privacy: .unavailable,
+            providerIdentifier: "",
+            routeMode: .unknown,
+            exitSource: .overseasIPv6,
+            checkedAt: .now
+        )
+        let recovered = ExitObservation(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: "2001:db8::10"),
+            source: .overseasIPv4,
+            routeMode: .unknown
+        )
+        XCTAssertEqual(stabilizer.evaluate(recovered, currentInfo: current), .pending(recovered))
+        XCTAssertEqual(stabilizer.evaluate(recovered, currentInfo: current), .confirmed(recovered))
+    }
 }

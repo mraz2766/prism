@@ -91,4 +91,57 @@ final class RegionGuardAndNotificationTests: XCTestCase {
         XCTAssertTrue(content.body.contains("JP, US"))
         XCTAssertTrue(content.body.contains("China"))
     }
+
+    func testRepresentsSameExitIgnoresSingleFamilyDropAndMatchesPathChanges() {
+        let dualStack = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: "2001:db8::10"),
+            location: LocationInfo(countryCode: "JP", region: nil, city: "Tokyo", timezone: nil, latitude: nil, longitude: nil),
+            network: NetworkIdentity(isp: nil, asn: 16509, organization: nil, networkType: nil),
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let droppedV6 = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.10", ipv6: nil),
+            location: dualStack.location,
+            network: dualStack.network,
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let degradedV4 = NetworkInfo(
+            addresses: IPAddressSet(ipv4: nil, ipv6: "2001:db8::10"),
+            location: dualStack.location,
+            network: dualStack.network,
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            exitSource: .overseasIPv6,
+            checkedAt: .now
+        )
+        let differentV4 = NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.11", ipv6: "2001:db8::10"),
+            location: dualStack.location,
+            network: dualStack.network,
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            exitSource: .overseasIPv4,
+            checkedAt: .now
+        )
+        let domesticSameIP = NetworkInfo(
+            addresses: dualStack.addresses,
+            location: dualStack.location,
+            network: dualStack.network,
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            exitSource: .domesticFallback,
+            checkedAt: .now
+        )
+
+        XCTAssertTrue(dualStack.representsSameExit(as: droppedV6))
+        XCTAssertTrue(dualStack.representsSameExit(as: degradedV4))
+        XCTAssertFalse(dualStack.representsSameExit(as: differentV4))
+        XCTAssertFalse(dualStack.representsSameExit(as: domesticSameIP))
+    }
 }

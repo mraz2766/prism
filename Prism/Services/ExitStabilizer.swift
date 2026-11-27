@@ -36,6 +36,15 @@ struct ExitStabilizer: Sendable {
             return hadPending ? .cancelled : .unchanged
         }
 
+        // 仅 IPv4 瞬时超时而 IPv6 仍指向同一出口时，视为不完整观测而非出口切换。
+        if currentInfo.addresses.representsSameExit(as: observation.addresses),
+           currentInfo.addresses.ipv4 != nil,
+           observation.addresses.ipv4 == nil {
+            let hadPending = pending != nil
+            resetPending()
+            return hadPending ? .cancelled : .unchanged
+        }
+
         if currentInfo.routeMode == observation.routeMode,
            observation.routeMode != .unknown {
             resetPending()

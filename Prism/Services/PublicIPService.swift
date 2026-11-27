@@ -36,7 +36,7 @@ struct PublicIPService: PublicIPProviding {
     private func attempt(endpoint: URL, family: AddressFamily) async throws -> String? {
         do {
             var request = URLRequest(url: endpoint)
-            request.timeoutInterval = 1
+            request.timeoutInterval = 3
             request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             request.setValue("no-store, no-cache", forHTTPHeaderField: "Cache-Control")
             let response = try await client.data(for: request)

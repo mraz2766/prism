@@ -164,8 +164,14 @@ actor NetworkLookupService {
         let generation = environmentGeneration
         await loadHistoricalLocations()
         guard generation == environmentGeneration, !Task.isCancelled else { return currentStatus }
+        let fallbackInfo = currentStatus.retainedInfo ?? lastConfirmedInfo
+        let effectiveObservation = Self.preservingMissingFamilyIfNeeded(
+            observation: observation,
+            fallbackInfo: fallbackInfo,
+            showLoading: showLoading
+        )
         if let inflight {
-            if observation == nil || inflight.address == observation?.primaryAddress {
+            if effectiveObservation == nil || inflight.address == effectiveObservation?.primaryAddress {
                 _ = try? await inflight.task.value
                 return currentStatus
             }
@@ -173,7 +179,7 @@ actor NetworkLookupService {
             self.inflight = nil
         }
         // The exit probe continues at its normal cadence while metadata waits for its retry window.
-        if respectRetryBackoff, let observation, observation.preResolvedGeo == nil,
+        if respectRetryBackoff, let observation = effectiveObservation, observation.preResolvedGeo == nil,
            let retryState, retryState.address == observation.primaryAddress,
            now() < retryState.nextAttemptAt {
             let info = observedInfo(observation.addresses, primaryAddress: observation.primaryAddress, observation: observation)
@@ -182,8 +188,7 @@ actor NetworkLookupService {
             return currentStatus
         }
         let visiblePrevious = currentStatus.info
-        let fallbackInfo = currentStatus.retainedInfo ?? lastConfirmedInfo
-        if showLoading && observation == nil { emit(.loading(previous: visiblePrevious)) }
+        if showLoading && effectiveObservation == nil { emit(.loading(previous: visiblePrevious)) }
 
         let publicIPProvider = self.publicIPProvider
         let geoProvider = self.geoProvider
@@ -193,16 +198,16 @@ actor NetworkLookupService {
         let task = Task<NetworkInfo, Error> {
             try await Self.withTimeout(duration: hardTimeout) {
                 let addresses: IPAddressSet
-                if let observation {
+                if let observation = effectiveObservation {
                     addresses = observation.addresses
                 } else {
                     addresses = try await publicIPProvider.fetchAddresses()
                 }
-                guard let lookupIP = observation?.primaryAddress ?? addresses.preferredForLookup else {
+                guard let lookupIP = effectiveObservation?.primaryAddress ?? addresses.preferredForLookup else {
                     throw NetworkFailure.serviceUnavailable
                 }
                 let observed = try await self.publishObservation(
-                    addresses, primaryAddress: lookupIP, observation: observation, requestID: requestID
+                    addresses, primaryAddress: lookupIP, observation: effectiveObservation, requestID: requestID
                 )
                 async let privacy = Self.resolvePrivacy(
                     cached: existingPrivacyClassifications[lookupIP],
@@ -210,7 +215,7 @@ actor NetworkLookupService {
                     ipAddress: lookupIP
                 )
                 let resolvedGeo: GeoIPResult
-                if let preResolved = observation?.preResolvedGeo {
+                if let preResolved = effectiveObservation?.preResolvedGeo {
                     resolvedGeo = preResolved
                 } else {
                     resolvedGeo = try await geoProvider.lookup(ipAddress: lookupIP)
@@ -230,7 +235,7 @@ actor NetworkLookupService {
                 )
             }
         }
-        inflight = Inflight(id: requestID, address: observation?.primaryAddress, task: task)
+        inflight = Inflight(id: requestID, address: effectiveObservation?.primaryAddress, task: task)
         defer {
             if inflight?.id == requestID { inflight = nil }
         }
@@ -301,12 +306,44 @@ actor NetworkLookupService {
         await loadHistoricalLocations()
         guard generation == environmentGeneration else { return false }
         guard let fallbackInfo = currentStatus.retainedInfo ?? lastConfirmedInfo,
-              fallbackInfo.addresses.preferredForLookup == observation.primaryAddress else { return false }
-        let restored = observedInfo(observation.addresses, primaryAddress: observation.primaryAddress, observation: observation)
+              fallbackInfo.addresses.representsSameExit(as: observation.addresses),
+              fallbackInfo.exitSource == .unknown || observation.source.representsSamePath(as: fallbackInfo.exitSource) else { return false }
+        let mergedAddresses = observation.addresses.preservingMissingFamily(from: fallbackInfo.addresses)
+        let primaryAddress = mergedAddresses.preferredForLookup ?? observation.primaryAddress
+        let restoredObservation = ExitObservation(
+            addresses: mergedAddresses,
+            primaryAddress: primaryAddress,
+            source: (mergedAddresses.ipv4 != nil && observation.source == .overseasIPv6) ? .overseasIPv4 : observation.source,
+            routeMode: observation.routeMode,
+            observedAt: observation.observedAt,
+            preResolvedGeo: observation.preResolvedGeo
+        )
+        let restored = observedInfo(mergedAddresses, primaryAddress: primaryAddress, observation: restoredObservation)
         lastConfirmedInfo = restored
         cache.saveInfo(restored)
         emit(restoredStatus(for: restored))
         return true
+    }
+
+    private static func preservingMissingFamilyIfNeeded(
+        observation: ExitObservation?,
+        fallbackInfo: NetworkInfo?,
+        showLoading: Bool
+    ) -> ExitObservation? {
+        guard !showLoading, let observation, let fallbackInfo,
+              fallbackInfo.exitSource == .unknown || observation.source.representsSamePath(as: fallbackInfo.exitSource) else {
+            return observation
+        }
+        let mergedAddresses = observation.addresses.preservingMissingFamily(from: fallbackInfo.addresses)
+        guard mergedAddresses != observation.addresses else { return observation }
+        return ExitObservation(
+            addresses: mergedAddresses,
+            primaryAddress: mergedAddresses.preferredForLookup,
+            source: (mergedAddresses.ipv4 != nil && observation.source == .overseasIPv6) ? .overseasIPv4 : observation.source,
+            routeMode: observation.routeMode,
+            observedAt: observation.observedAt,
+            preResolvedGeo: observation.preResolvedGeo
+        )
     }
 
     private func restoredStatus(for info: NetworkInfo) -> NetworkStatus {

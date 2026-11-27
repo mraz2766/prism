@@ -140,6 +140,69 @@ final class NetworkHistoryStoreTests: XCTestCase {
         XCTAssertEqual(entries.last?.addresses, changed.addresses)
     }
 
+    func testIgnoresIPv6TransientDropAndRecoveryForSameIPv4() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = NetworkHistoryStore(
+            fileURL: directory.appendingPathComponent("history.json"),
+            settlingDelay: .zero
+        )
+        let dualStack = overseasInfo(ipv4: "203.0.113.10", ipv6: "2001:db8::10", source: .overseasIPv4)
+        let droppedV6 = overseasInfo(ipv4: "203.0.113.10", ipv6: nil, source: .overseasIPv4)
+        let differentV6 = overseasInfo(ipv4: "203.0.113.10", ipv6: "2001:db8::99", source: .overseasIPv4)
+        let changedV4 = overseasInfo(ipv4: "203.0.113.20", ipv6: "2001:db8::99", source: .overseasIPv4)
+
+        let recordedDualStack = await store.recordIfChanged(dualStack)
+        let recordedDroppedV6 = await store.recordIfChanged(droppedV6)
+        let recordedRecovered = await store.recordIfChanged(dualStack)
+        let recordedDifferentV6 = await store.recordIfChanged(differentV6)
+        let recordedChangedV4 = await store.recordIfChanged(changedV4)
+
+        XCTAssertTrue(recordedDualStack)
+        XCTAssertFalse(recordedDroppedV6)
+        XCTAssertFalse(recordedRecovered)
+        XCTAssertTrue(recordedDifferentV6)
+        XCTAssertTrue(recordedChangedV4)
+
+        let entries = await store.snapshot()
+        XCTAssertEqual(entries.count, 3)
+    }
+
+    func testIgnoresIPv4TimeoutFallbackToSameExitIPv6AndRecovery() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = NetworkHistoryStore(
+            fileURL: directory.appendingPathComponent("history.json"),
+            settlingDelay: .zero
+        )
+        let dualStack = overseasInfo(ipv4: "203.0.113.10", ipv6: "2001:db8::10", source: .overseasIPv4)
+        let v6Fallback = overseasInfo(ipv4: nil, ipv6: "2001:db8::10", source: .overseasIPv6)
+
+        let recordedDualStack = await store.recordIfChanged(dualStack)
+        let recordedV6Fallback = await store.recordIfChanged(v6Fallback)
+        let recordedRecovered = await store.recordIfChanged(dualStack)
+
+        XCTAssertTrue(recordedDualStack)
+        XCTAssertFalse(recordedV6Fallback)
+        XCTAssertFalse(recordedRecovered)
+
+        let entries = await store.snapshot()
+        XCTAssertEqual(entries.count, 1)
+    }
+
+    private func overseasInfo(ipv4: String?, ipv6: String?, source: ExitSource) -> NetworkInfo {
+        NetworkInfo(
+            addresses: IPAddressSet(ipv4: ipv4, ipv6: ipv6),
+            location: NetworkInfo.preview.location,
+            network: NetworkInfo.preview.network,
+            privacy: .unavailable,
+            providerIdentifier: "test",
+            routeMode: .unknown,
+            exitSource: source,
+            checkedAt: .now
+        )
+    }
+
     private func changedInfo(ip: String) -> NetworkInfo {
         NetworkInfo(
             addresses: IPAddressSet(ipv4: ip, ipv6: nil),

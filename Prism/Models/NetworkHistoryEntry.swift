@@ -27,15 +27,15 @@ struct NetworkHistoryEntry: Codable, Equatable, Sendable, Identifiable {
     }
 
     func representsSameExit(as info: NetworkInfo) -> Bool {
-        addresses == info.addresses &&
-        routeMode == info.routeMode && exitSource == info.exitSource &&
+        addresses.representsSameExit(as: info.addresses) &&
+        routeMode == info.routeMode && exitSource.representsSamePath(as: info.exitSource) &&
         countryCode == info.location.countryCode &&
         asn == info.network.asn
     }
 
     func representsSameExit(as entry: NetworkHistoryEntry) -> Bool {
-        addresses == entry.addresses &&
-        routeMode == entry.routeMode && exitSource == entry.exitSource &&
+        addresses.representsSameExit(as: entry.addresses) &&
+        routeMode == entry.routeMode && exitSource.representsSamePath(as: entry.exitSource) &&
         countryCode == entry.countryCode &&
         asn == entry.asn
     }

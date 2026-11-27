@@ -98,6 +98,41 @@ final class ExitAddressProbeTests: XCTestCase {
         XCTAssertEqual(observation.routeMode, .unknown, "An endpoint response does not prove a direct route")
         XCTAssertEqual(observation.preResolvedGeo?.location.city, "Shanghai")
     }
+
+    func testOverseasProbeRequestsUseThreeSecondTimeout() async throws {
+        let ipv4 = try XCTUnwrap(URL(string: "https://example.test/v4"))
+        let ipv6 = try XCTUnwrap(URL(string: "https://example.test/v6"))
+        let client = TimeoutRecordingHTTPClient(responses: [
+            ipv4.absoluteString: response(#"{"ip":"203.0.113.40"}"#),
+            ipv6.absoluteString: response(#"{"ip":"2001:db8::40"}"#)
+        ])
+        let probe = IPifyExitAddressProbe(client: client, ipv4Endpoint: ipv4, ipv6Endpoint: ipv6)
+
+        _ = try await probe.observeExit()
+
+        let timeouts = await client.recordedTimeouts
+        XCTAssertEqual(timeouts[ipv4.absoluteString], 3)
+        XCTAssertEqual(timeouts[ipv6.absoluteString], 3)
+    }
+}
+
+private actor TimeoutRecordingHTTPClient: HTTPClient {
+    private let responses: [String: HTTPResponse]
+    private(set) var recordedTimeouts: [String: TimeInterval] = [:]
+
+    init(responses: [String: HTTPResponse]) {
+        self.responses = responses
+    }
+
+    func data(for request: URLRequest) async throws -> HTTPResponse {
+        if let url = request.url?.absoluteString {
+            recordedTimeouts[url] = request.timeoutInterval
+            if let result = responses[url] {
+                return result
+            }
+        }
+        throw NetworkFailure.serviceUnavailable
+    }
 }
 
 private actor SlowProbeHTTPClient: HTTPClient {
