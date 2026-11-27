@@ -130,9 +130,24 @@ private final class HeaderOnlyRequest: NSObject, URLSessionDataDelegate, @unchec
 }
 
 struct PreviewNetworkTestProbe: NetworkTestProbing {
+    var variedLatencies = false
+
     func measure(_ target: NetworkTestTarget, round: Int) async throws -> NetworkTestSample {
-        try await Task.sleep(for: .milliseconds(750))
-        let base = target.id == "baidu" ? 42.0 : 185.0
-        return .init(round: round, milliseconds: base + Double([12, 38, 0][round - 1]), statusCode: target.expectedStatus ?? 200, failure: nil)
+        try await Task.sleep(for: .milliseconds(variedLatencies ? 180 : 750))
+        let milliseconds: Double
+        if variedLatencies {
+            let table: [String: [Double]] = [
+                "baidu": [34, 41, 38],
+                "google": [136, 152, 144],
+                "gemini": [158, 174, 165],
+                "openai": [198, 224, 211]
+            ]
+            let series = table[target.id] ?? [120, 132, 126]
+            milliseconds = series[max(0, min(round - 1, series.count - 1))]
+        } else {
+            let base = target.id == "baidu" ? 42.0 : 185.0
+            milliseconds = base + Double([12, 38, 0][round - 1])
+        }
+        return .init(round: round, milliseconds: milliseconds, statusCode: target.expectedStatus ?? 200, failure: nil)
     }
 }

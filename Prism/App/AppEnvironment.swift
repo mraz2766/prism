@@ -50,6 +50,7 @@ final class AppEnvironment {
     @ObservationIgnored private var lastGuardAlertCountry: String?
 
     init(isUITesting: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing")) {
+        let isShowcase = isUITesting && ProcessInfo.processInfo.arguments.contains("--ui-testing-showcase")
         let testLocationFailure = isUITesting && (
             ProcessInfo.processInfo.arguments.contains("--ui-testing-location-unavailable") ||
             ProcessInfo.processInfo.arguments.contains("--ui-testing-offline-country")
@@ -58,31 +59,44 @@ final class AppEnvironment {
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("prism-ui-tests-\(UUID().uuidString)", isDirectory: true)
             : nil
-        let defaults: UserDefaults = isUITesting ? Self.makeUITestDefaults() : .standard
+        let defaults: UserDefaults = isUITesting ? Self.makeUITestDefaults(showcase: isShowcase) : .standard
         settings = SettingsStore(defaults: defaults)
         networkTestViewModel = NetworkTestViewModel(
-            probe: isUITesting ? PreviewNetworkTestProbe() : NetworkTestService(),
+            probe: isUITesting ? PreviewNetworkTestProbe(variedLatencies: isShowcase) : NetworkTestService(),
             rtc: isUITesting ? PreviewWebRTCProbe() : WebRTCProbe()
         )
         cityLocalizer = isUITesting
             ? CityLocalizer(defaults: defaults, lookup: nil)
             : CityLocalizer(defaults: defaults)
+        let previewInfo = isShowcase ? Self.makeShowcaseInfo() : .preview
         if isUITesting {
+            let initialEntries: [NetworkHistoryEntry]
+            if testLocationFailure {
+                initialEntries = []
+            } else if isShowcase {
+                initialEntries = Self.makeShowcaseHistoryEntries(current: previewInfo)
+            } else {
+                initialEntries = [NetworkHistoryEntry(info: .preview)]
+            }
             historyStore = NetworkHistoryStore(
                 fileURL: uiTestDirectory!.appendingPathComponent("history.json"),
                 settlingDelay: .zero,
-                initialEntries: testLocationFailure ? [] : [NetworkHistoryEntry(info: .preview)]
+                initialEntries: initialEntries
             )
         } else {
             historyStore = NetworkHistoryStore()
         }
         let cache = NetworkInfoCache(directory: uiTestDirectory)
         providerHealth = ProviderHealthRegistry()
+        if isShowcase {
+            latencyModel.record(.milliseconds(140))
+        }
         let publicIP: any PublicIPProviding = isUITesting
-            ? PreviewPublicIPProvider()
+            ? PreviewPublicIPProvider(addresses: previewInfo.addresses)
             : PublicIPService()
         let geo: any GeoIPProvider = isUITesting
             ? PreviewGeoIPProvider(
+                info: previewInfo,
                 failsLookup: testLocationFailure
             )
             : FallbackGeoIPProvider(providers: [
@@ -92,7 +106,7 @@ final class AppEnvironment {
                 IPIPGeoProvider()
             ], health: providerHealth)
         let privacy: any PrivacyClassifying = isUITesting
-            ? PreviewPrivacyProvider()
+            ? PreviewPrivacyProvider(classification: isShowcase ? .notDetected : .suspected)
             : PrivacyClassificationService()
         lookupService = NetworkLookupService(
             publicIPProvider: publicIP,
@@ -117,7 +131,10 @@ final class AppEnvironment {
             notificationService: notificationService
         )
         let exitProbe: any ExitAddressProbing = isUITesting
-            ? PreviewExitAddressProbe(isDomesticFallback: ProcessInfo.processInfo.arguments.contains("--ui-testing-domestic-fallback"))
+            ? PreviewExitAddressProbe(
+                info: previewInfo,
+                isDomesticFallback: ProcessInfo.processInfo.arguments.contains("--ui-testing-domestic-fallback")
+            )
             : IPifyExitAddressProbe(latencyRecorder: { [latencyModel] duration in
                 Task { @MainActor in latencyModel.record(duration) }
             })
@@ -140,11 +157,80 @@ final class AppEnvironment {
         }
     }
 
-    private static func makeUITestDefaults() -> UserDefaults {
+    private static func makeUITestDefaults(showcase: Bool = false) -> UserDefaults {
         let suiteName = "com.mraz.prism.ui-tests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else { return .standard }
         defaults.removePersistentDomain(forName: suiteName)
+        if showcase {
+            defaults.set(CountryFlagStyle.gradient.rawValue, forKey: "menuBar.flagStyle")
+            defaults.set(MenuBarDisplayMode.flagAndCode.rawValue, forKey: "menuBar.displayMode")
+            defaults.set(DetectionSensitivity.responsive.rawValue, forKey: "detection.sensitivity")
+            defaults.set(true, forKey: "notifications.exitChanges")
+            defaults.set(true, forKey: "regionGuard.enabled")
+            defaults.set("JP, SG", forKey: "regionGuard.countries")
+            defaults.set([
+                "JP|tokyo": "东京",
+                "SG|singapore": "新加坡",
+                "US|los angeles": "洛杉矶",
+                "HK|hong kong": "香港",
+                "CN|shanghai": "上海"
+            ], forKey: "cityLocalizer.zhNames")
+        }
         return defaults
+    }
+
+    private static func makeShowcaseInfo() -> NetworkInfo {
+        NetworkInfo(
+            addresses: IPAddressSet(ipv4: "203.0.113.42", ipv6: "2001:db8:85a3::42"),
+            location: LocationInfo(
+                countryCode: "JP",
+                region: "Tokyo",
+                city: "Tokyo",
+                timezone: "Asia/Tokyo",
+                latitude: 35.6895,
+                longitude: 139.6917
+            ),
+            network: NetworkIdentity(
+                isp: "Example Cloud Tokyo",
+                asn: 16509,
+                organization: "Example Edge Services Japan",
+                networkType: "ISP"
+            ),
+            privacy: .notDetected,
+            providerIdentifier: "ipwho.is",
+            routeMode: .proxy,
+            exitSource: .overseasIPv4,
+            checkedAt: .now,
+            locationCheckedAt: .now,
+            locationSource: .online
+        )
+    }
+
+    private static func makeShowcaseHistoryEntries(current: NetworkInfo) -> [NetworkHistoryEntry] {
+        let now = Date.now
+        let items: [(TimeInterval, String, String?, String, String?, Int?, NetworkRouteMode, ExitSource)] = [
+            (-3 * 3600, "198.51.100.86", nil, "CN", "Shanghai", 4134, .direct, .domesticFallback),
+            (-2.25 * 3600, "192.0.2.18", nil, "HK", "Hong Kong", 13335, .proxy, .overseasIPv4),
+            (-1.5 * 3600, "198.51.100.24", nil, "US", "Los Angeles", 15169, .proxy, .overseasIPv4),
+            (-42 * 60, "203.0.113.19", nil, "SG", "Singapore", 13335, .proxy, .overseasIPv4)
+        ]
+        let previousEntries = items.map { offset, ipv4, ipv6, country, city, asn, route, source in
+            let timestamp = now.addingTimeInterval(offset)
+            let info = NetworkInfo(
+                addresses: IPAddressSet(ipv4: ipv4, ipv6: ipv6),
+                location: LocationInfo(countryCode: country, region: nil, city: city, timezone: nil, latitude: nil, longitude: nil),
+                network: NetworkIdentity(isp: nil, asn: asn, organization: nil, networkType: nil),
+                privacy: .notDetected,
+                providerIdentifier: "ipwho.is",
+                routeMode: route,
+                exitSource: source,
+                checkedAt: timestamp,
+                locationCheckedAt: timestamp,
+                locationSource: .online
+            )
+            return NetworkHistoryEntry(recordedAt: timestamp, info: info)
+        }
+        return previousEntries + [NetworkHistoryEntry(recordedAt: now.addingTimeInterval(-12 * 60), info: current)]
     }
 
     func start() {
@@ -183,9 +269,23 @@ final class AppEnvironment {
 
     func registerSettingsWindow(_ window: NSWindow) {
         settingsWindow = window
+        Self.moveToPrimaryScreenIfUITesting(window)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         Self.dropInitialTextFocus(in: window)
+        DispatchQueue.main.async {
+            Self.moveToPrimaryScreenIfUITesting(window)
+        }
+    }
+
+    private static func moveToPrimaryScreenIfUITesting(_ window: NSWindow) {
+        guard ProcessInfo.processInfo.arguments.contains("--ui-testing"),
+              let screen = NSScreen.screens.first else { return }
+        let visible = screen.visibleFrame
+        window.setFrameOrigin(NSPoint(
+            x: visible.midX - window.frame.width / 2,
+            y: visible.midY - window.frame.height / 2
+        ))
     }
 
     /// 打开设置时系统会把第一个输入框设为焦点，光标一直闪烁；改为不默认聚焦任何输入框。
@@ -283,25 +383,28 @@ final class AppEnvironment {
 }
 
 private struct PreviewPublicIPProvider: PublicIPProviding {
-    func fetchAddresses() async throws -> IPAddressSet { NetworkInfo.preview.addresses }
+    var addresses: IPAddressSet = NetworkInfo.preview.addresses
+    func fetchAddresses() async throws -> IPAddressSet { addresses }
 }
 
 private struct PreviewGeoIPProvider: GeoIPProvider {
     let identifier = "preview"
+    var info: NetworkInfo = .preview
     var failsLookup = false
 
     func lookup(ipAddress: String) async throws -> GeoIPResult {
         if failsLookup { throw NetworkFailure.timeout }
         return GeoIPResult(
-            location: NetworkInfo.preview.location,
-            network: NetworkInfo.preview.network,
+            location: info.location,
+            network: info.network,
             providerIdentifier: identifier
         )
     }
 }
 
 private struct PreviewPrivacyProvider: PrivacyClassifying {
-    func classify(ipAddress: String) async throws -> PrivacyClassification { .suspected }
+    var classification: PrivacyClassification = .suspected
+    func classify(ipAddress: String) async throws -> PrivacyClassification { classification }
 }
 
 private struct PreviewDomesticIPv4Probe: DomesticIPv4Probing {
@@ -315,11 +418,12 @@ private struct PreviewDomesticIPv4Probe: DomesticIPv4Probing {
 }
 
 private struct PreviewExitAddressProbe: ExitAddressProbing {
+    var info: NetworkInfo = .preview
     var isDomesticFallback = false
 
     func observeExit() async throws -> ExitObservation {
         ExitObservation(
-            addresses: isDomesticFallback ? IPAddressSet(ipv4: "198.51.100.86", ipv6: nil) : NetworkInfo.preview.addresses,
+            addresses: isDomesticFallback ? IPAddressSet(ipv4: "198.51.100.86", ipv6: nil) : info.addresses,
             source: isDomesticFallback ? .domesticFallback : .overseasIPv4,
             routeMode: isDomesticFallback ? .unknown : .proxy,
             preResolvedGeo: isDomesticFallback ? GeoIPResult(

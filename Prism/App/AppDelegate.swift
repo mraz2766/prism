@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let environment = AppEnvironment()
     private var statusBarController: StatusBarController?
     private var settingsBridgeWindow: NSWindow?
+    private var showcasePopoverWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard AppLaunchBehavior.shouldBootstrap() else { return }
@@ -38,7 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarController = StatusBarController(environment: environment)
         installSettingsBridge()
         environment.start()
-        if AppLaunchBehavior.shouldShowDashboard() {
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-showcase-popover") {
+            showShowcasePopoverWindow()
+        } else if AppLaunchBehavior.shouldShowDashboard() {
             AppLaunchBehavior.markFirstLaunchCompleted()
             environment.showDashboard()
         }
@@ -70,6 +73,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isExcludedFromWindowsMenu = true
         panel.orderFrontRegardless()
         settingsBridgeWindow = panel
+    }
+
+    private func showShowcasePopoverWindow() {
+        let rootView = MenuBarPopoverView()
+            .environment(environment)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+            )
+        let controller = NSHostingController(rootView: rootView)
+        controller.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Prism Popover"
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.contentViewController = controller
+        window.layoutIfNeeded()
+        if let screen = NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            window.setFrameOrigin(NSPoint(
+                x: visible.midX - window.frame.width / 2,
+                y: visible.midY - window.frame.height / 2
+            ))
+        } else {
+            window.center()
+        }
+        showcasePopoverWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 }
 
