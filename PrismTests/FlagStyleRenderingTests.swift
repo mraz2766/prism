@@ -31,11 +31,12 @@ final class FlagStyleRenderingTests: XCTestCase {
                     let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
                         for: code, style: style, appearance: appearance
                     ))
-                    XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+                    let expectedSize = style == .code ? NSSize(width: 24, height: 18) : NSSize(width: 28, height: 18)
+                    XCTAssertEqual(image.size, expectedSize)
                     XCTAssertFalse(image.isTemplate, "Preserve explicit colors when a status badge is added")
                     let bitmap = try XCTUnwrap(Self.bitmap(of: image))
                     if style == .code {
-                        let background = try XCTUnwrap(bitmap.colorAt(x: 8, y: 12)?.usingColorSpace(.deviceRGB))
+                        let background = try XCTUnwrap(bitmap.colorAt(x: 6, y: 10)?.usingColorSpace(.deviceRGB))
                         XCTAssertGreaterThan(background.alphaComponent, 0.99, "Menu bar background must not show through")
                         for channel in [background.redComponent, background.greenComponent, background.blueComponent] {
                             XCTAssertGreaterThan(channel, 0.9)
@@ -43,6 +44,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                         }
                     }
                     let usesLightLetters = style == .codeStamp && name == .darkAqua
+                    let letterXRange = style == .code ? (8..<40) : (12..<44)
                     var coloredBandPixels = 0
                     var contrastingLetterPixels = 0
                     for y in 0..<bitmap.pixelsHigh {
@@ -51,8 +53,8 @@ final class FlagStyleRenderingTests: XCTestCase {
                             guard pixel.alphaComponent > 0.8 else { continue }
                             let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
                             let saturation = (channels.max() ?? 0) - (channels.min() ?? 0)
-                            if saturation > 0.3, y >= 28 { coloredBandPixels += 1 }
-                            if (12..<44).contains(x), (8..<26).contains(y), saturation < 0.1,
+                            if saturation > 0.3, y >= 26 { coloredBandPixels += 1 }
+                            if letterXRange.contains(x), (8..<26).contains(y), saturation < 0.1,
                                usesLightLetters ? pixel.redComponent > 0.8 : pixel.redComponent < 0.2 {
                                 contrastingLetterPixels += 1
                             }
@@ -63,7 +65,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                     } else {
                         XCTAssertEqual(coloredBandPixels, 0, "Stamp should remain monochrome")
                     }
-                    XCTAssertGreaterThan(contrastingLetterPixels, 30, "\(style) \(code) lost readable letters")
+                    XCTAssertGreaterThan(contrastingLetterPixels, 25, "\(style) \(code) lost readable letters")
                 }
             }
         }
@@ -203,14 +205,14 @@ final class FlagStyleRenderingTests: XCTestCase {
 
     func testBoardingTagDrawsSingleLayerFlagWithSideNotches() throws {
         let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .boardingTag))
-        XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+        XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
         XCTAssertFalse(image.isTemplate)
         let bitmap = try XCTUnwrap(Self.bitmap(of: image))
         // 左右两侧齿孔缺口透明。
         XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 2, y: 18)).alphaComponent, 0.15)
-        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 53, y: 18)).alphaComponent, 0.15)
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 45, y: 18)).alphaComponent, 0.15)
         // 单层满铺日本国旗：中央为红日，左侧为白底。
-        let disc = try XCTUnwrap(bitmap.colorAt(x: 28, y: 18)?.usingColorSpace(.deviceRGB))
+        let disc = try XCTUnwrap(bitmap.colorAt(x: 24, y: 18)?.usingColorSpace(.deviceRGB))
         XCTAssertGreaterThan(disc.redComponent, 0.6)
         XCTAssertLessThan(disc.greenComponent, 0.35)
         let field = try XCTUnwrap(bitmap.colorAt(x: 12, y: 18)?.usingColorSpace(.deviceRGB))

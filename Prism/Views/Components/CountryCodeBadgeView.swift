@@ -4,6 +4,18 @@ import SwiftUI
 enum CountryCodeBadgeStyle: Sendable {
     case colorBand
     case stamp
+
+    var size: NSSize {
+        switch self {
+        case .colorBand: NSSize(width: 24, height: 18)
+        case .stamp: NSSize(width: 28, height: 18)
+        }
+    }
+
+    /// 在界面视图中按原生宽度与 28pt 基准等比显示。
+    var displayWidthScale: CGFloat {
+        size.width / 28
+    }
 }
 
 /// 托盘、设置预览和详情共用一份矢量绘制，尺寸变化只做等比缩放。
@@ -14,16 +26,18 @@ struct CountryCodeBadgeView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let displayWidth = width * style.displayWidthScale
+        let height = displayWidth * style.size.height / style.size.width
         if let image = CountryCodeBadgeImageFactory.image(
             for: countryCode, style: style, dark: colorScheme == .dark
         ) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: width, height: width * 18 / 28)
+                .frame(width: displayWidth, height: height)
         } else {
             Text("◎")
-                .frame(width: width, height: width * 18 / 28)
+                .frame(width: displayWidth, height: height)
         }
     }
 }
@@ -35,15 +49,16 @@ enum CountryCodeBadgeImageFactory {
     static func image(for countryCode: String, style: CountryCodeBadgeStyle, dark: Bool) -> NSImage? {
         guard let code = CountryFlag.normalizedCode(countryCode) else { return nil }
         let colors = style == .colorBand ? palette(for: code) : []
-        let image = NSImage(size: NSSize(width: 28, height: 18), flipped: false) { _ in
+        let canvasSize = style.size
+        let image = NSImage(size: canvasSize, flipped: false) { _ in
             let ink = style == .stamp && dark ? NSColor.white : NSColor(calibratedWhite: 0.12, alpha: 1)
             // 印章端正放置，只为粗描边留出半个线宽，避免在 18pt 高的托盘里切边。
             let rect = style == .stamp
                 ? NSRect(x: 1, y: 1.75, width: 26, height: 14.5)
-                : NSRect(x: 0.75, y: 1.5, width: 26.5, height: 15)
+                : NSRect(x: 1.0, y: 2.5, width: 22.0, height: 13.0)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
-            let radius: CGFloat = style == .stamp ? 2.5 : 4
+            let radius: CGFloat = style == .stamp ? 2.5 : 3.5
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             if style == .colorBand {
                 // 固定采用浅色预览的浅灰底，避免半透明填充在菜单栏壁纸上变色。
@@ -58,7 +73,7 @@ enum CountryCodeBadgeImageFactory {
                     color.setFill()
                     NSRect(
                         x: rect.minX + CGFloat(index) * rect.width / 3,
-                        y: rect.minY, width: rect.width / 3, height: 2
+                        y: rect.minY, width: rect.width / 3, height: 1.8
                     ).fill()
                 }
                 NSGraphicsContext.restoreGraphicsState()
@@ -69,16 +84,16 @@ enum CountryCodeBadgeImageFactory {
             }
             let label = NSAttributedString(string: code, attributes: [
                 .font: NSFont.monospacedSystemFont(
-                    ofSize: style == .stamp ? 11 : 10.5,
+                    ofSize: style == .stamp ? 11 : 9.5,
                     weight: style == .stamp ? .heavy : .bold
                 ),
                 .foregroundColor: ink,
-                .kern: style == .stamp ? 0.5 : 0.3
+                .kern: style == .stamp ? 0.5 : 0.25
             ])
             let size = label.size()
             label.draw(at: NSPoint(
-                x: (28 - size.width) / 2,
-                y: (18 - size.height) / 2 + (style == .colorBand ? 0.8 : 0.2)
+                x: (canvasSize.width - size.width) / 2,
+                y: (canvasSize.height - size.height) / 2 + (style == .colorBand ? 0.75 : 0.2)
             ))
             return true
         }

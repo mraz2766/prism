@@ -22,8 +22,16 @@ enum CountryFlagArtworkStyle: Sendable {
         switch self {
         case .pixel: CGFloat(PixelGrid.columns) / CGFloat(PixelGrid.rows)
         case .foldedSticker: 4.0 / 3.0
-        case .boardingTag: 28.0 / 18.0
+        case .boardingTag: 24.0 / 18.0
         case .filmFrame, .vinylRecord, .retroTV: 26.0 / 18.0
+        }
+    }
+
+    /// 在界面视图中保持与菜单栏一致的视觉尺寸比例。
+    var displayWidthScale: CGFloat {
+        switch self {
+        case .boardingTag: 24.0 / 28.0
+        default: 1.0
         }
     }
 }
@@ -45,21 +53,22 @@ struct CountryFlagArtworkView: View {
     let width: CGFloat
 
     var body: some View {
-        let height = width / style.aspectRatio
+        let displayWidth = width * style.displayWidthScale
+        let height = displayWidth / style.aspectRatio
         if let image = CountryFlagArtworkFactory.image(
             for: countryCode,
             style: style,
-            size: NSSize(width: width, height: height)
+            size: NSSize(width: displayWidth, height: height)
         ) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(style == .pixel ? .none : .high)
-                .frame(width: width, height: height)
+                .frame(width: displayWidth, height: height)
         } else {
             Text(CountryFlag.normalizedCode(countryCode) ?? "◎")
                 .font(.system(size: height * 0.42, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
-                .frame(width: width, height: height)
+                .frame(width: displayWidth, height: height)
         }
     }
 }
@@ -112,13 +121,12 @@ enum CountryFlagArtworkFactory {
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸 24×18pt；胶片/唱片/电视 26×18pt；票签 28×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸与票签 24×18pt；胶片/唱片/电视 26×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 18)
-        case .foldedSticker: NSSize(width: 24, height: 18)
+        case .foldedSticker, .boardingTag: NSSize(width: 24, height: 18)
         case .filmFrame, .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
-        case .boardingTag: NSSize(width: 28, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
@@ -535,7 +543,7 @@ enum CountryFlagArtworkFactory {
     // MARK: 单层航空票签
 
     private static func drawBoardingTag(flag: NSImage?, code: String, in rect: NSRect) {
-        let sx = rect.width / 28
+        let sx = rect.width / 24
         let sy = rect.height / 18
         let s = min(sx, sy)
         func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
@@ -546,9 +554,9 @@ enum CountryFlagArtworkFactory {
         }
 
         // 外层票面：暖白底托 + 左右居中半圆齿孔缺口。
-        let outerRect = ptRect(0.75, 1.5, 26.5, 15.0)
-        let r = 2.6 * s
-        let notchR = 1.5 * s
+        let outerRect = ptRect(1.0, 2.5, 22.0, 13.0)
+        let r = 2.2 * s
+        let notchR = 1.3 * s
         let notchY = rect.minY + 9.0 * sy
         let outerPath = NSBezierPath()
         outerPath.move(to: NSPoint(x: outerRect.minX + r, y: outerRect.minY))
@@ -588,10 +596,10 @@ enum CountryFlagArtworkFactory {
         outerPath.fill()
 
         // 内层单层旗面：沿齿孔保持等距纸边，右侧压一条轻盈票根虚线。
-        let innerRect = ptRect(1.65, 2.35, 24.7, 13.3)
-        let innerR = 1.75 * s
-        let innerNotchR = 2.35 * s
-        let theta = acos(0.90 / 2.35) * 180 / .pi
+        let innerRect = ptRect(1.75, 3.25, 20.5, 11.5)
+        let innerR = 1.5 * s
+        let innerNotchR = 2.05 * s
+        let theta = acos(0.75 / 2.05) * 180 / .pi
         let innerPath = NSBezierPath()
         innerPath.move(to: NSPoint(x: innerRect.minX + innerR, y: innerRect.minY))
         innerPath.line(to: NSPoint(x: innerRect.maxX - innerR, y: innerRect.minY))
@@ -627,16 +635,16 @@ enum CountryFlagArtworkFactory {
         NSGraphicsContext.saveGraphicsState()
         innerPath.addClip()
         drawAspectFilledFlag(flag, code: code, in: innerRect)
-        let stubPattern: [CGFloat] = [0.9 * s, 0.9 * s]
+        let stubPattern: [CGFloat] = [0.8 * s, 0.8 * s]
         let stubLine = NSBezierPath()
-        stubLine.move(to: pt(21.6, 2.4))
-        stubLine.line(to: pt(21.6, 15.6))
+        stubLine.move(to: pt(18.25, 3.3))
+        stubLine.line(to: pt(18.25, 14.7))
         stubLine.setLineDash(stubPattern, count: 2, phase: 0)
         NSColor.white.withAlphaComponent(0.50).setStroke()
-        stubLine.lineWidth = max(0.45, 0.5 * s)
+        stubLine.lineWidth = max(0.4, 0.45 * s)
         stubLine.stroke()
         NSColor.black.withAlphaComponent(0.24).setStroke()
-        stubLine.lineWidth = max(0.35, 0.4 * s)
+        stubLine.lineWidth = max(0.3, 0.35 * s)
         stubLine.stroke()
         NSGraphicsContext.restoreGraphicsState()
 
@@ -645,7 +653,7 @@ enum CountryFlagArtworkFactory {
         innerPath.stroke()
 
         NSColor(calibratedRed: 0.698, green: 0.714, blue: 0.686, alpha: 1).setStroke()
-        outerPath.lineWidth = max(0.5, 0.55 * s)
+        outerPath.lineWidth = max(0.45, 0.5 * s)
         outerPath.stroke()
     }
 
