@@ -46,10 +46,16 @@ enum CountryCodeBadgeImageFactory {
     private static var paletteCache: [String: [NSColor]] = [:]
 
     static func image(for countryCode: String, style: CountryCodeBadgeStyle, dark: Bool) -> NSImage? {
+        image(for: countryCode, style: style, appearance: NSAppearance(named: dark ? .darkAqua : .aqua))
+    }
+
+    static func image(for countryCode: String, style: CountryCodeBadgeStyle, appearance: NSAppearance?) -> NSImage? {
         guard let code = CountryFlag.normalizedCode(countryCode) else { return nil }
         let colors = style == .colorBand ? palette(for: code) : []
         let canvasSize = style.size
         let image = NSImage(size: canvasSize, flipped: false) { _ in
+            let resolvedAppearance = appearance ?? NSAppearance.currentDrawing()
+            let dark = resolvedAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let ink = style == .stamp && dark ? NSColor.white : NSColor(calibratedWhite: 0.12, alpha: 1)
             // 印章端正放置，只为粗描边留出半个线宽，避免在 18pt 高的托盘里切边。
             let rect = style == .stamp

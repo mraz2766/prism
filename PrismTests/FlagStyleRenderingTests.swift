@@ -240,6 +240,66 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(leftTopY - rightTopY), 1)
     }
 
+    func testDynamicMenuBarFlagImagesAdaptToCurrentDrawingAppearance() throws {
+        let lightAppearance = try XCTUnwrap(NSAppearance(named: .aqua))
+        let darkAppearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+
+        func render(_ image: NSImage, under appearance: NSAppearance) -> NSBitmapImageRep? {
+            var bitmap: NSBitmapImageRep?
+            appearance.performAsCurrentDrawingAppearance {
+                bitmap = Self.bitmap(of: image)
+            }
+            return bitmap
+        }
+
+        // 同一个动态 NSImage 实例在浅色与深色绘制外观下应实时改变印章墨色。
+        let stamp = MenuBarIconLayout.alignedImage(
+            try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .codeStamp, appearance: nil))
+        )
+        let lightStamp = try XCTUnwrap(render(stamp, under: lightAppearance))
+        let darkStamp = try XCTUnwrap(render(stamp, under: darkAppearance))
+        let lightLetter = try XCTUnwrap(lightStamp.colorAt(x: 20, y: 18)?.usingColorSpace(.deviceRGB))
+        let darkLetter = try XCTUnwrap(darkStamp.colorAt(x: 20, y: 18)?.usingColorSpace(.deviceRGB))
+        if lightLetter.alphaComponent > 0.5 {
+            XCTAssertLessThan(lightLetter.redComponent, 0.25)
+        }
+        if darkLetter.alphaComponent > 0.5 {
+            XCTAssertGreaterThan(darkLetter.redComponent, 0.75)
+        }
+        var lightDarkPixels = 0
+        var darkLightPixels = 0
+        for y in 10..<26 {
+            for x in 12..<44 {
+                if let p = lightStamp.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                   p.alphaComponent > 0.8, p.redComponent < 0.25 {
+                    lightDarkPixels += 1
+                }
+                if let p = darkStamp.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                   p.alphaComponent > 0.8, p.redComponent > 0.8 {
+                    darkLightPixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(lightDarkPixels, 25)
+        XCTAssertGreaterThan(darkLightPixels, 25)
+
+        // 同一个卡通国旗动态 NSImage 实例在浅色与深色绘制外观下应实时改变旗杆颜色。
+        let cartoon = MenuBarIconLayout.alignedImage(
+            try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .cartoon, appearance: nil))
+        )
+        let lightCartoon = try XCTUnwrap(render(cartoon, under: lightAppearance))
+        let darkCartoon = try XCTUnwrap(render(cartoon, under: darkAppearance))
+        for y in 31...33 {
+            let lightPole = try XCTUnwrap(lightCartoon.colorAt(x: 10, y: y)?.usingColorSpace(.deviceRGB))
+            XCTAssertGreaterThan(lightPole.alphaComponent, 0.8)
+            XCTAssertLessThan(lightPole.redComponent, 0.2)
+
+            let darkPole = try XCTUnwrap(darkCartoon.colorAt(x: 10, y: y)?.usingColorSpace(.deviceRGB))
+            XCTAssertGreaterThan(darkPole.alphaComponent, 0.8)
+            XCTAssertGreaterThan(darkPole.redComponent, 0.8)
+        }
+    }
+
     func testVinylRecordAndRetroTVDrawDistinctSilhouettes() throws {
         XCTAssertEqual(CountryFlagStyle.allCases.count, 13)
 

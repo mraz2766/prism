@@ -67,6 +67,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var pendingRenderTask: Task<Void, Never>?
     private var imageCache: [String: NSImage] = [:]
     private var appearanceObservation: NSKeyValueObservation?
+    private var appAppearanceObservation: NSKeyValueObservation?
+    private var themeNotificationObserver: NSObjectProtocol?
+    private var appearanceObserverView: AppearanceObserverView?
     /// 绝大多数候选在 500ms 内确认或撤销；短暂候选不在菜单栏闪烁。
     private let confirmingRevealDelay: Duration = .milliseconds(350)
 
@@ -74,8 +77,21 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let presentation: MenuBarPresentation
         let flagStyle: CountryFlagStyle
         let appearanceMode: AppearanceMode
+        let isDarkMenuBar: Bool
         let toolTip: String
         let accessibilityLabel: String
+    }
+
+    /// 穿透点击并转发菜单栏按钮的有效外观变化（系统切换浅/深色或桌面壁纸变更时触发）。
+    private final class AppearanceObserverView: NSView {
+        var onEffectiveAppearanceChange: (() -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            onEffectiveAppearanceChange?()
+        }
     }
 
     init(environment: AppEnvironment) {
@@ -111,15 +127,35 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         button.action = #selector(handleClick(_:))
         button.setAccessibilityExpanded(false)
         installRightClickMonitor()
+        let observerView = AppearanceObserverView(frame: button.bounds)
+        observerView.autoresizingMask = [.width, .height]
+        observerView.onEffectiveAppearanceChange = { [weak self] in
+            Task { @MainActor [weak self] in self?.handleAppearanceChange() }
+        }
+        button.addSubview(observerView)
+        appearanceObserverView = observerView
+
         appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.imageCache.removeAll()
-                self.lastRendered = nil
-                self.render()
-            }
+            Task { @MainActor [weak self] in self?.handleAppearanceChange() }
+        }
+        appAppearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.handleAppearanceChange() }
+        }
+        themeNotificationObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleAppearanceChange() }
         }
         render()
+    }
+
+    private func handleAppearanceChange() {
+        imageCache.removeAll()
+        lastRendered = nil
+        render()
+        statusItem.button?.needsDisplay = true
     }
 
     @objc private func handleClick(_ sender: NSStatusBarButton) {
@@ -170,16 +206,19 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             accessibilityLabel = status.shortLabel
         }
 
+        let isDarkMenuBar = (button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+
         // 时间戳等无关字段变化时不重绘菜单栏。
         let state = RenderedState(
             presentation: presentation,
             flagStyle: flagStyle,
             appearanceMode: environment.settings.appearanceMode,
+            isDarkMenuBar: isDarkMenuBar,
             toolTip: toolTip,
             accessibilityLabel: accessibilityLabel
         )
         guard state != lastRendered else { return }
-        if state.appearanceMode != lastRendered?.appearanceMode {
+        if state.appearanceMode != lastRendered?.appearanceMode || state.isDarkMenuBar != lastRendered?.isDarkMenuBar {
             imageCache.removeAll()
         }
         let indicatorChanged = lastRendered.map {
@@ -197,21 +236,26 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             button.layer?.add(fade, forKey: "prism.indicator")
         }
         button.title = presentation.title
-        button.image = indicatorImage(for: presentation, style: flagStyle)
+        button.image = indicatorImage(for: presentation, style: flagStyle, isDarkMenuBar: isDarkMenuBar)
         button.imagePosition = presentation.title.isEmpty ? .imageOnly : .imageLeading
         button.toolTip = toolTip
         button.setAccessibilityLabel(accessibilityLabel)
     }
 
-    private func indicatorImage(for presentation: MenuBarPresentation, style: CountryFlagStyle) -> NSImage? {
+    private func indicatorImage(
+        for presentation: MenuBarPresentation,
+        style: CountryFlagStyle,
+        isDarkMenuBar: Bool
+    ) -> NSImage? {
+        let appearanceKey = isDarkMenuBar ? "dark" : "light"
         let key: String
         switch presentation.indicator {
         case .none:
             return nil
         case .flag(let countryCode):
-            key = "flag/\(style.rawValue)/\(countryCode)/\(presentation.badge?.rawValue ?? "-")"
+            key = "flag/\(style.rawValue)/\(countryCode)/\(presentation.badge?.rawValue ?? "-")/\(appearanceKey)"
         case .systemSymbol(let name):
-            key = "symbol/\(name)/\(presentation.badge?.rawValue ?? "-")"
+            key = "symbol/\(name)/\(presentation.badge?.rawValue ?? "-")/\(appearanceKey)"
         }
         if let cached = imageCache[key] { return cached }
 
@@ -223,7 +267,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             base = MenuBarFlagImageFactory.flagImage(
                 for: countryCode,
                 style: style,
-                appearance: statusItem.button?.effectiveAppearance
+                appearance: nil
             )
         case .systemSymbol(let name):
             let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
@@ -248,7 +292,17 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         case .guardAlert: StatusPalette.offlineNSColor
         }
         let image = NSImage(size: size, flipped: false) { rect in
-            base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            if base.isTemplate, let context = NSGraphicsContext.current?.cgContext {
+                context.saveGState()
+                context.beginTransparencyLayer(in: rect, auxiliaryInfo: nil)
+                base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+                NSColor.labelColor.setFill()
+                rect.fill(using: .sourceAtop)
+                context.endTransparencyLayer()
+                context.restoreGState()
+            } else {
+                base.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            }
             let dot = NSRect(x: rect.maxX - 6.5, y: 1, width: 6, height: 6)
             // 先挖出一圈透明描边，让角标在任意壁纸和菜单栏颜色上都清晰。
             if let context = NSGraphicsContext.current {

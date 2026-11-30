@@ -33,14 +33,21 @@ enum MenuBarFlagImageFactory {
         switch style {
         case .cartoon:
             // 与设置预览共用放大的卡通布局，保留旗杆和手绘倾斜。
-            let colorScheme: ColorScheme = (appearance ?? NSApp.effectiveAppearance)
-                .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-            let renderer = ImageRenderer(
-                content: CountryFlagView.menuBarCartoon(for: countryCode)
-                .environment(\.colorScheme, colorScheme)
-            )
-            renderer.scale = 2
-            guard let image = renderer.nsImage else { return nil }
+            if let appearance {
+                let colorScheme: ColorScheme = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+                return renderCartoon(for: countryCode, colorScheme: colorScheme)
+            }
+            guard let lightImage = renderCartoon(for: countryCode, colorScheme: .light),
+                  let darkImage = renderCartoon(for: countryCode, colorScheme: .dark) else {
+                return nil
+            }
+            let image = NSImage(size: lightImage.size, flipped: false) { rect in
+                let isDark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                (isDark ? darkImage : lightImage).draw(
+                    in: rect, from: .zero, operation: .sourceOver, fraction: 1
+                )
+                return true
+            }
             image.isTemplate = false
             return image
         case .gradient:
@@ -66,12 +73,21 @@ enum MenuBarFlagImageFactory {
                 .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return CountryFlagEmblemImageFactory.image(for: countryCode, style: .capsule, dark: dark)
         case .code, .codeStamp:
-            let dark = (appearance ?? NSApp.effectiveAppearance)
-                .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return CountryCodeBadgeImageFactory.image(
-                for: countryCode, style: style == .code ? .colorBand : .stamp, dark: dark
+                for: countryCode, style: style == .code ? .colorBand : .stamp, appearance: appearance
             )
         }
+    }
+
+    private static func renderCartoon(for countryCode: String, colorScheme: ColorScheme) -> NSImage? {
+        let renderer = ImageRenderer(
+            content: CountryFlagView.menuBarCartoon(for: countryCode)
+                .environment(\.colorScheme, colorScheme)
+        )
+        renderer.scale = 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = false
+        return image
     }
 
     private static func roundedImage(

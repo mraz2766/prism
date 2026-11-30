@@ -59,6 +59,9 @@ struct MenuBarSettingsView: View {
                     .onTapGesture { SettingsFocus.clear() }
             )
         }
+        .onChange(of: systemColorScheme) { _, _ in
+            previewColorScheme = nil
+        }
     }
 
     // MARK: 吸顶仿真预览
