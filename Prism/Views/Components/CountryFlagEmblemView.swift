@@ -4,7 +4,10 @@ import SwiftUI
 enum CountryFlagEmblemStyle: Sendable {
     case capsule
 
-    var size: NSSize { NSSize(width: 28, height: 18) }
+    var size: NSSize { NSSize(width: 26, height: 18) }
+
+    /// 在界面视图中按原生宽度与 28pt 基准等比显示。
+    var displayWidthScale: CGFloat { size.width / 28 }
 }
 
 /// 使用同一份绘制适配托盘与详情，避免预览和实际图标的比例、细节不同。
@@ -15,18 +18,18 @@ struct CountryFlagEmblemView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let width = width ?? style.size.width
-        let height = width * style.size.height / style.size.width
+        let displayWidth = width.map { $0 * style.displayWidthScale } ?? style.size.width
+        let height = displayWidth * style.size.height / style.size.width
         if let image = CountryFlagEmblemImageFactory.image(
             for: countryCode, style: style, dark: colorScheme == .dark
         ) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: width, height: height)
+                .frame(width: displayWidth, height: height)
         } else {
             Text("◎")
-                .frame(width: width, height: height)
+                .frame(width: displayWidth, height: height)
         }
     }
 }
@@ -48,14 +51,14 @@ enum CountryFlagEmblemImageFactory {
     }
 
     private static func drawCapsule(flag: NSImage?, code: String) {
-        // 比提案更窄、更薄：旗面有独立安全区，字母不压到右侧圆弧。
-        let rect = NSRect(x: 1, y: 2.5, width: 26, height: 13)
-        let capsule = NSBezierPath(roundedRect: rect, xRadius: 6.5, yRadius: 6.5)
+        // 旗面有独立安全区，字母不压到右侧圆弧。
+        let rect = NSRect(x: 1, y: 2.7, width: 24, height: 12.6)
+        let capsule = NSBezierPath(roundedRect: rect, xRadius: 6.3, yRadius: 6.3)
         // 胶囊固定白底深色字，托盘与预览不再随外观反转配色。
         NSColor.white.setFill()
         capsule.fill()
 
-        let flagRect = NSRect(x: 1.75, y: 3.25, width: 11.5, height: 11.5)
+        let flagRect = NSRect(x: 1.75, y: 3.5, width: 11.0, height: 11.0)
         let flagClip = NSBezierPath(ovalIn: flagRect)
         NSGraphicsContext.saveGraphicsState()
         flagClip.addClip()
@@ -70,7 +73,7 @@ enum CountryFlagEmblemImageFactory {
         flagClip.lineWidth = 0.35
         flagClip.stroke()
         drawCode(
-            code, center: NSPoint(x: 20, y: 9.15), size: 9,
+            code, center: NSPoint(x: 18.6, y: 9.15), size: 8.4,
             color: NSColor(calibratedWhite: 0.12, alpha: 1)
         )
         NSColor.black.withAlphaComponent(0.2).setStroke()

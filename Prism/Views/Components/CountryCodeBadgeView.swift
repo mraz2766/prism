@@ -7,8 +7,7 @@ enum CountryCodeBadgeStyle: Sendable {
 
     var size: NSSize {
         switch self {
-        case .colorBand: NSSize(width: 24, height: 18)
-        case .stamp: NSSize(width: 28, height: 18)
+        case .colorBand, .stamp: NSSize(width: 24, height: 18)
         }
     }
 
@@ -54,11 +53,11 @@ enum CountryCodeBadgeImageFactory {
             let ink = style == .stamp && dark ? NSColor.white : NSColor(calibratedWhite: 0.12, alpha: 1)
             // 印章端正放置，只为粗描边留出半个线宽，避免在 18pt 高的托盘里切边。
             let rect = style == .stamp
-                ? NSRect(x: 1, y: 1.75, width: 26, height: 14.5)
+                ? NSRect(x: 1.5, y: 2.75, width: 21.0, height: 12.5)
                 : NSRect(x: 1.0, y: 2.5, width: 22.0, height: 13.0)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
-            let radius: CGFloat = style == .stamp ? 2.5 : 3.5
+            let radius: CGFloat = style == .stamp ? 2.2 : 3.5
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             if style == .colorBand {
                 // 固定采用浅色预览的浅灰底，避免半透明填充在菜单栏壁纸上变色。
@@ -79,21 +78,21 @@ enum CountryCodeBadgeImageFactory {
                 NSGraphicsContext.restoreGraphicsState()
             } else {
                 ink.setStroke()
-                path.lineWidth = 1.55
+                path.lineWidth = 1.35
                 path.stroke()
             }
             let label = NSAttributedString(string: code, attributes: [
                 .font: NSFont.monospacedSystemFont(
-                    ofSize: style == .stamp ? 11 : 9.5,
+                    ofSize: 9.5,
                     weight: style == .stamp ? .heavy : .bold
                 ),
                 .foregroundColor: ink,
-                .kern: style == .stamp ? 0.5 : 0.25
+                .kern: style == .stamp ? 0.35 : 0.25
             ])
             let size = label.size()
             label.draw(at: NSPoint(
                 x: (canvasSize.width - size.width) / 2,
-                y: (canvasSize.height - size.height) / 2 + (style == .colorBand ? 0.75 : 0.2)
+                y: (canvasSize.height - size.height) / 2 + (style == .colorBand ? 0.75 : 0.15)
             ))
             return true
         }

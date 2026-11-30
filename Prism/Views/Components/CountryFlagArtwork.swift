@@ -22,8 +22,8 @@ enum CountryFlagArtworkStyle: Sendable {
         switch self {
         case .pixel: CGFloat(PixelGrid.columns) / CGFloat(PixelGrid.rows)
         case .foldedSticker: 4.0 / 3.0
-        case .boardingTag: 24.0 / 18.0
-        case .filmFrame, .vinylRecord, .retroTV: 26.0 / 18.0
+        case .filmFrame, .boardingTag: 24.0 / 18.0
+        case .vinylRecord, .retroTV: 26.0 / 18.0
         }
     }
 
@@ -31,6 +31,7 @@ enum CountryFlagArtworkStyle: Sendable {
     var displayWidthScale: CGFloat {
         switch self {
         case .boardingTag: 24.0 / 28.0
+        case .filmFrame: 24.0 / 26.0
         default: 1.0
         }
     }
@@ -121,12 +122,12 @@ enum CountryFlagArtworkFactory {
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸与票签 24×18pt；胶片/唱片/电视 26×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸/胶片/票签 24×18pt；唱片/电视 26×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 18)
-        case .foldedSticker, .boardingTag: NSSize(width: 24, height: 18)
-        case .filmFrame, .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
+        case .foldedSticker, .filmFrame, .boardingTag: NSSize(width: 24, height: 18)
+        case .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
@@ -439,23 +440,23 @@ enum CountryFlagArtworkFactory {
     // MARK: 胶片画幅
 
     private static func drawFilmFrame(flag: NSImage?, code: String, in rect: NSRect) {
-        let sx = rect.width / 26
+        let sx = rect.width / 24
         let sy = rect.height / 18
         let s = min(sx, sy)
         func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
             NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
         }
 
-        let outerRect = ptRect(1.5, 1.2, 23.0, 15.6)
-        let outerRadius = 1.4 * s
-        let holeRadius = 0.4 * s
-        let holeXs: [CGFloat] = [3.2, 7.55, 11.9, 16.25, 20.6]
+        let outerRect = ptRect(1.2, 1.9, 21.6, 14.2)
+        let outerRadius = 1.3 * s
+        let holeRadius = 0.35 * s
+        let holeXs: [CGFloat] = [2.7, 6.875, 11.05, 15.225, 19.4]
         var sprocketPaths: [NSBezierPath] = []
         let bodyPath = NSBezierPath(roundedRect: outerRect, xRadius: outerRadius, yRadius: outerRadius)
         for hx in holeXs {
-            for hy in [2.05, 14.6] as [CGFloat] {
+            for hy in [2.65, 14.15] as [CGFloat] {
                 let hole = NSBezierPath(
-                    roundedRect: ptRect(hx, hy, 2.1, 1.35),
+                    roundedRect: ptRect(hx, hy, 1.9, 1.2),
                     xRadius: holeRadius,
                     yRadius: holeRadius
                 )
@@ -491,8 +492,8 @@ enum CountryFlagArtworkFactory {
         outerOutline.stroke()
 
         // 3. 中央正片画幅：等比裁切满铺（xMidYMid slice），保持圆形徽记不变形。
-        let windowRect = ptRect(3.1, 4.25, 19.8, 9.5)
-        let windowPath = NSBezierPath(roundedRect: windowRect, xRadius: 0.65 * s, yRadius: 0.65 * s)
+        let windowRect = ptRect(2.65, 4.55, 18.7, 8.9)
+        let windowPath = NSBezierPath(roundedRect: windowRect, xRadius: 0.6 * s, yRadius: 0.6 * s)
         NSGraphicsContext.saveGraphicsState()
         windowPath.addClip()
         drawAspectFilledFlag(flag, code: code, in: windowRect)

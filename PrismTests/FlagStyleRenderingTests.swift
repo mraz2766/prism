@@ -31,8 +31,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                     let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
                         for: code, style: style, appearance: appearance
                     ))
-                    let expectedSize = style == .code ? NSSize(width: 24, height: 18) : NSSize(width: 28, height: 18)
-                    XCTAssertEqual(image.size, expectedSize)
+                    XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
                     XCTAssertFalse(image.isTemplate, "Preserve explicit colors when a status badge is added")
                     let bitmap = try XCTUnwrap(Self.bitmap(of: image))
                     if style == .code {
@@ -44,7 +43,6 @@ final class FlagStyleRenderingTests: XCTestCase {
                         }
                     }
                     let usesLightLetters = style == .codeStamp && name == .darkAqua
-                    let letterXRange = style == .code ? (8..<40) : (12..<44)
                     var coloredBandPixels = 0
                     var contrastingLetterPixels = 0
                     for y in 0..<bitmap.pixelsHigh {
@@ -54,7 +52,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                             let channels = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
                             let saturation = (channels.max() ?? 0) - (channels.min() ?? 0)
                             if saturation > 0.3, y >= 26 { coloredBandPixels += 1 }
-                            if letterXRange.contains(x), (8..<26).contains(y), saturation < 0.1,
+                            if (8..<40).contains(x), (8..<26).contains(y), saturation < 0.1,
                                usesLightLetters ? pixel.redComponent > 0.8 : pixel.redComponent < 0.2 {
                                 contrastingLetterPixels += 1
                             }
@@ -128,7 +126,7 @@ final class FlagStyleRenderingTests: XCTestCase {
                 let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
                     for: "JP", style: style, appearance: appearance
                 ))
-                XCTAssertEqual(image.size, NSSize(width: 28, height: 18))
+                XCTAssertEqual(image.size, NSSize(width: 26, height: 18))
                 let bitmap = try XCTUnwrap(Self.bitmap(of: image))
                 var minX = bitmap.pixelsWide, minY = bitmap.pixelsHigh, maxX = -1, maxY = -1
                 for y in 0..<bitmap.pixelsHigh {
@@ -188,17 +186,17 @@ final class FlagStyleRenderingTests: XCTestCase {
 
     func testFilmFrameDrawsSprocketHolesAndFlagWindow() throws {
         let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .filmFrame))
-        XCTAssertEqual(image.size, NSSize(width: 26, height: 18))
+        XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
         XCTAssertFalse(image.isTemplate)
         let bitmap = try XCTUnwrap(Self.bitmap(of: image))
         // 上下齿孔均真实镂空，齿孔之间保持深色哑光片基。
-        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 9, y: 5)).alphaComponent, 0.15)
-        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 9, y: 30)).alphaComponent, 0.15)
-        let filmBody = try XCTUnwrap(bitmap.colorAt(x: 13, y: 5)?.usingColorSpace(.deviceRGB))
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 7, y: 6)).alphaComponent, 0.15)
+        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 7, y: 29)).alphaComponent, 0.15)
+        let filmBody = try XCTUnwrap(bitmap.colorAt(x: 11, y: 6)?.usingColorSpace(.deviceRGB))
         XCTAssertGreaterThan(filmBody.alphaComponent, 0.9)
         XCTAssertLessThan(filmBody.redComponent, 0.25)
         // 中央正片画幅保留日本国旗的红日，且等比裁切不变形。
-        let disc = try XCTUnwrap(bitmap.colorAt(x: 26, y: 18)?.usingColorSpace(.deviceRGB))
+        let disc = try XCTUnwrap(bitmap.colorAt(x: 24, y: 18)?.usingColorSpace(.deviceRGB))
         XCTAssertGreaterThan(disc.redComponent, 0.6)
         XCTAssertLessThan(disc.greenComponent, 0.35)
     }
@@ -284,19 +282,19 @@ final class FlagStyleRenderingTests: XCTestCase {
                     for: code, style: .capsule, appearance: NSAppearance(named: name)
                 ))
                 let bitmap = try XCTUnwrap(Self.bitmap(of: image))
-                let body = try XCTUnwrap(bitmap.colorAt(x: 34, y: 7)?.usingColorSpace(.deviceRGB))
+                let body = try XCTUnwrap(bitmap.colorAt(x: 32, y: 8)?.usingColorSpace(.deviceRGB))
                 XCTAssertGreaterThan(body.alphaComponent, 0.99)
                 XCTAssertGreaterThan(min(body.redComponent, body.greenComponent, body.blueComponent), 0.98)
                 var letterPixels = 0
                 for y in 10..<26 {
-                    for x in 29..<50 {
+                    for x in 26..<47 {
                         let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
                         if color.alphaComponent > 0.9, color.redComponent < 0.3 {
                             letterPixels += 1
                         }
                     }
                 }
-                XCTAssertGreaterThan(letterPixels, 20, "\(code) capsule letters lost their contrast")
+                XCTAssertGreaterThan(letterPixels, 18, "\(code) capsule letters lost their contrast")
             }
         }
         for style in [
