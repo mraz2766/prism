@@ -13,12 +13,22 @@ struct AppCommands: Commands {
                 environment.showDashboard(.networkTest)
             }
             .keyboardShortcut("t", modifiers: [.command])
+            Button(String(localized: "Exit History")) {
+                environment.showDashboard(.history)
+            }
+            .keyboardShortcut("y", modifiers: [.command])
         }
-        CommandGroup(replacing: .saveItem) {
+        CommandGroup(replacing: .newItem) {
             Button(String(localized: "Refresh")) {
                 environment.refreshCoordinator.triggerManual()
             }
             .keyboardShortcut("r", modifiers: [.command])
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button(String(localized: "Close")) {
+                environment.closeActiveWindow()
+            }
+            .keyboardShortcut("w", modifiers: [.command])
         }
     }
 }

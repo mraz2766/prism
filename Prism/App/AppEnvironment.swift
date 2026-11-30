@@ -300,6 +300,25 @@ final class AppEnvironment {
         dashboardWindowController?.showWindow()
     }
 
+    func closeActiveWindow(
+        keyWindow: NSWindow? = NSApp.keyWindow,
+        mainWindow: NSWindow? = NSApp.mainWindow,
+        notificationCenter: NotificationCenter = .default
+    ) {
+        guard let window = keyWindow ?? mainWindow else { return }
+        if let sheetParent = window.sheetParent {
+            sheetParent.endSheet(window)
+            return
+        }
+        if window.styleMask.contains(.closable) {
+            window.performClose(nil)
+            return
+        }
+        if window.isVisible, window.alphaValue > 0 {
+            notificationCenter.post(name: .prismClosePopover, object: nil)
+        }
+    }
+
     private func observeForNotifications() {
         notificationTask = Task { [weak self, lookupService] in
             var previous: NetworkInfo?

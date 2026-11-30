@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Prism
 
@@ -162,5 +163,72 @@ final class InterfaceBehaviorTests: XCTestCase {
         let localizer = CityLocalizer(defaults: defaults, locale: { Locale(identifier: "en_US") }, lookup: nil)
         XCTAssertEqual(localizer.displayCity("Osaka", countryCode: "JP"), "Osaka")
         XCTAssertNil(localizer.displayCity(nil, countryCode: "JP"))
+    }
+
+    // MARK: 窗口关闭快捷键
+
+    @MainActor
+    func testCloseActiveWindowClosesClosableWindowsAndPopoverSafely() {
+        final class SpyWindow: NSWindow {
+            var didPerformClose = false
+            var forcedVisible = false
+
+            override var isVisible: Bool { forcedVisible || super.isVisible }
+
+            override func performClose(_ sender: Any?) {
+                didPerformClose = true
+            }
+        }
+
+        let environment = AppEnvironment()
+        let center = NotificationCenter()
+        var popoverClosedCount = 0
+        let token = center.addObserver(forName: .prismClosePopover, object: nil, queue: nil) { _ in
+            popoverClosedCount += 1
+        }
+        defer { center.removeObserver(token) }
+
+        let closableKeyWindow = SpyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        environment.closeActiveWindow(keyWindow: closableKeyWindow, mainWindow: nil, notificationCenter: center)
+        XCTAssertTrue(closableKeyWindow.didPerformClose)
+        XCTAssertEqual(popoverClosedCount, 0)
+
+        let closableMainWindow = SpyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        environment.closeActiveWindow(keyWindow: nil, mainWindow: closableMainWindow, notificationCenter: center)
+        XCTAssertTrue(closableMainWindow.didPerformClose)
+
+        let popoverWindow = SpyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        popoverWindow.forcedVisible = true
+        popoverWindow.alphaValue = 1
+        environment.closeActiveWindow(keyWindow: popoverWindow, mainWindow: nil, notificationCenter: center)
+        XCTAssertFalse(popoverWindow.didPerformClose)
+        XCTAssertEqual(popoverClosedCount, 1)
+
+        let hiddenBridgePanel = SpyWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        hiddenBridgePanel.forcedVisible = true
+        hiddenBridgePanel.alphaValue = 0
+        environment.closeActiveWindow(keyWindow: hiddenBridgePanel, mainWindow: nil, notificationCenter: center)
+        XCTAssertFalse(hiddenBridgePanel.didPerformClose)
+        XCTAssertEqual(popoverClosedCount, 1)
     }
 }
