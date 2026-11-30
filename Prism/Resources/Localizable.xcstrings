@@ -372,7 +372,16 @@
     "View exit details" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"查看出口详情"}}}},
     "Yesterday" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"昨天"}}}},
     "Your current public route to the internet" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"当前访问互联网所使用的公网出口"}}}},
-    "Your public network exit has changed" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"公网出口信息已发生变化"}}}}
+    "Your public network exit has changed" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"公网出口信息已发生变化"}}}},
+    "Polaroid" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"拍立得相纸"}}}},
+    "Flag + Code" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"国旗 + 代码"}}}},
+    "Flag + City" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"国旗 + 城市"}}}},
+    "Code only" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"仅代码"}}}},
+    "Classic flags" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"经典旗面"}}}},
+    "Crafted objects" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"创意器物"}}}},
+    "Code badges" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"代码徽章"}}}},
+    "Popover & history only" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"仅作用于弹窗与历史"}}}},
+    "Toggle light/dark menu bar preview" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"切换浅色/深色菜单栏预览"}}}}
   },
   "version" : "1.0"
 }

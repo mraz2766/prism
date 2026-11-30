@@ -4,65 +4,146 @@ struct MenuBarSettingsView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemColorScheme
 
     @State private var previewState: PreviewState = .online
+    @State private var previewColorScheme: ColorScheme?
+    @State private var selectedSampleCountry: String?
     @State private var showsTemplateText = false
 
     private var reveal: Animation? { reduceMotion ? nil : .smooth(duration: 0.28) }
+    private var effectivePreviewScheme: ColorScheme { previewColorScheme ?? systemColorScheme }
 
     var body: some View {
         @Bindable var settings = settings
-        SettingsPage {
-            SettingsGroup(title: String(localized: "Menu Bar Preview"), systemImage: "eye") {
-                MenuBarMockup(
-                    presentation: preview(status: previewState.status),
-                    flagStyle: settings.countryFlagStyle
-                )
-                .padding(10)
-                SettingsDivider()
-                SettingsRow(title: String(localized: "Preview state")) {
-                    Picker(String(localized: "Preview state"), selection: $previewState.animation(reveal)) {
-                        ForEach(PreviewState.allCases) { state in
-                            Text(state.label).tag(state)
+        VStack(spacing: 0) {
+            stickyPreviewHeader
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SettingsGroup(title: String(localized: "Display style"), systemImage: "text.alignleft") {
+                        DisplayModeSelector(selection: $settings.menuBarDisplayMode)
+                            .padding(10)
+                        if settings.menuBarDisplayMode == .custom {
+                            customComposer
+                                .transition(.settingsReveal)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .fixedSize()
-                }
-            }
 
-            SettingsGroup(title: String(localized: "Display style"), systemImage: "text.alignleft") {
-                SettingsRow(title: String(localized: "Menu bar shows")) {
-                    Picker(String(localized: "Menu bar shows"), selection: $settings.menuBarDisplayMode.animation(reveal)) {
-                        ForEach(MenuBarDisplayMode.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
+                    SettingsGroup(
+                        title: String(localized: "Country flag style"),
+                        systemImage: "flag",
+                        badge: settings.menuBarDisplayMode == .countryCode
+                            ? String(localized: "Popover & history only")
+                            : nil,
+                        footer: String(localized: "Flag style also applies to the popover, details, and history. Each style uses a compact menu bar rendering.")
+                    ) {
+                        FlagStyleGrid(
+                            selection: $settings.countryFlagStyle,
+                            sampleCountryCode: sampleCountryCode
+                        )
+                        .padding(10)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                    .accessibilityIdentifier("settings.menuBar.displayMode")
                 }
-                if settings.menuBarDisplayMode == .custom {
-                    customComposer
-                        .transition(.settingsReveal)
-                }
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-
-            SettingsGroup(
-                title: String(localized: "Country flag style"),
-                systemImage: "flag",
-                footer: String(localized: "Flag style also applies to the popover, details, and history. Each style uses a compact menu bar rendering.")
-            ) {
-                FlagStyleGrid(
-                    selection: $settings.countryFlagStyle,
-                    sampleCountryCode: sampleCountryCode
-                )
-                .padding(10)
-            }
+            .scrollIndicators(.automatic)
+            .background(
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { SettingsFocus.clear() }
+            )
         }
+    }
+
+    // MARK: 吸顶仿真预览
+
+    private var stickyPreviewHeader: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                MenuBarMockup(
+                    presentation: preview(status: previewStatus),
+                    flagStyle: settings.countryFlagStyle,
+                    previewScheme: effectivePreviewScheme
+                )
+                .padding(8)
+
+                SettingsDivider()
+
+                previewToolbar
+            }
+            .background(SettingsCardBackground(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+    }
+
+    private var previewToolbar: some View {
+        HStack(spacing: 8) {
+            Picker(String(localized: "Preview state"), selection: $previewState.animation(reveal)) {
+                ForEach(PreviewState.allCases) { state in
+                    Text(state.label).tag(state)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .fixedSize()
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 4) {
+                ForEach(sampleCountryOptions, id: \.self) { code in
+                    let isActive = code == sampleCountryCode
+                    Button {
+                        withAnimation(reveal) {
+                            selectedSampleCountry = (code == liveCountryCode) ? nil : code
+                        }
+                    } label: {
+                        Text(code)
+                            .font(.caption.monospaced().weight(isActive ? .semibold : .medium))
+                            .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                isActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(isActive ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+                .frame(height: 14)
+
+            Button {
+                withAnimation(reveal) {
+                    previewColorScheme = effectivePreviewScheme == .dark ? .light : .dark
+                }
+            } label: {
+                Image(systemName: effectivePreviewScheme == .dark ? "moon.fill" : "sun.max.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(effectivePreviewScheme == .dark ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .frame(width: 24, height: 22)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Toggle light/dark menu bar preview"))
+            .accessibilityLabel(String(localized: "Toggle light/dark menu bar preview"))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
     }
 
     // MARK: 自定义内容
@@ -225,10 +306,66 @@ struct MenuBarSettingsView: View {
 
     // MARK: 预览
 
-    /// 预览用的国家：优先用当前出口，让用户看到的就是自己菜单栏上的那面旗。
-    private var sampleCountryCode: String {
+    private var liveCountryCode: String {
         let code = environment.networkViewModel.status.retainedInfo?.location.countryCode ?? ""
         return CountryFlag.normalizedCode(code) ?? "JP"
+    }
+
+    /// 预览用的国家：默认跟随当前出口，也可在预览条切换样本国家。
+    private var sampleCountryCode: String {
+        selectedSampleCountry ?? liveCountryCode
+    }
+
+    private var sampleCountryOptions: [String] {
+        var options: [String] = []
+        for code in [liveCountryCode, "JP", "US", "CN"] {
+            if !options.contains(code) { options.append(code) }
+        }
+        return options
+    }
+
+    private var previewInfo: NetworkInfo {
+        if let retained = environment.networkViewModel.status.retainedInfo,
+           CountryFlag.normalizedCode(retained.location.countryCode) == sampleCountryCode {
+            return retained
+        }
+        let location: LocationInfo = switch sampleCountryCode {
+        case "JP":
+            LocationInfo(
+                countryCode: "JP", region: "Tokyo", city: "Tokyo",
+                timezone: "Asia/Tokyo", latitude: 35.6762, longitude: 139.6503
+            )
+        case "US":
+            LocationInfo(
+                countryCode: "US", region: "California", city: "San Jose",
+                timezone: "America/Los_Angeles", latitude: 37.3382, longitude: -121.8863
+            )
+        case "CN":
+            NetworkInfo.preview.location
+        default:
+            LocationInfo(
+                countryCode: sampleCountryCode, region: nil, city: nil,
+                timezone: nil, latitude: nil, longitude: nil
+            )
+        }
+        return NetworkInfo(
+            addresses: NetworkInfo.preview.addresses,
+            location: location,
+            network: NetworkInfo.preview.network,
+            privacy: NetworkInfo.preview.privacy,
+            providerIdentifier: "preview",
+            routeMode: NetworkInfo.preview.routeMode,
+            exitSource: NetworkInfo.preview.exitSource,
+            checkedAt: .now
+        )
+    }
+
+    private var previewStatus: NetworkStatus {
+        switch previewState {
+        case .online: .online(previewInfo)
+        case .confirming: .verifying(previous: previewInfo, candidateAddress: "198.51.100.8")
+        case .offline: .offline(previous: previewInfo)
+        }
     }
 
     private func preview(status: NetworkStatus) -> MenuBarPresentation {
@@ -255,28 +392,70 @@ struct MenuBarSettingsView: View {
             case .offline: String(localized: "Offline")
             }
         }
+    }
+}
 
-        var status: NetworkStatus {
-            switch self {
-            case .online: .online(.preview)
-            case .confirming: .verifying(previous: .preview, candidateAddress: "198.51.100.8")
-            case .offline: .offline(previous: .preview)
+// MARK: - 显示方式直选
+
+private struct DisplayModeSelector: View {
+    @Binding var selection: MenuBarDisplayMode
+    @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(MenuBarDisplayMode.allCases) { mode in
+                let isSelected = selection == mode
+                Button {
+                    guard selection != mode else { return }
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.22)) {
+                        selection = mode
+                    }
+                } label: {
+                    Text(mode.shortLabel)
+                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 6)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            if isSelected {
+                                shape
+                                    .fill(.tint.opacity(0.12))
+                                    .overlay(shape.strokeBorder(.tint.opacity(0.7), lineWidth: 1))
+                                    .matchedGeometryEffect(id: "display-mode-selection", in: namespace)
+                            } else {
+                                shape.fill(Color.primary.opacity(0.035))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(mode.label)
+                .accessibilityLabel(mode.label)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Menu bar shows"))
+        .accessibilityIdentifier("settings.menuBar.displayMode")
     }
 }
 
 // MARK: - 菜单栏仿真
 
-/// 一小块“桌面 + 菜单栏”：Prism 图标使用与真实菜单栏同一套绘制，样式切换时交叉淡化。
+/// 一小块“桌面 + 菜单栏”：Prism 图标使用与真实菜单栏同一套绘制，样式与外观切换即时生效。
 private struct MenuBarMockup: View {
     let presentation: MenuBarPresentation
     let flagStyle: CountryFlagStyle
-    @Environment(\.colorScheme) private var colorScheme
+    let previewScheme: ColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
@@ -288,17 +467,17 @@ private struct MenuBarMockup: View {
                     .monospacedDigit()
             }
             .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(colorScheme == .dark ? Color.white : Color.black.opacity(0.85))
+            .foregroundStyle(previewScheme == .dark ? Color.white : Color.black.opacity(0.85))
             .padding(.horizontal, 12)
             .frame(height: 26)
-            .background(colorScheme == .dark ? Color.black.opacity(0.35) : Color.white.opacity(0.55))
+            .background(previewScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.58))
             Spacer(minLength: 0)
         }
-        .frame(height: 78)
+        .frame(height: 62)
         .background(wallpaper)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .environment(\.colorScheme, colorScheme)
+        .environment(\.colorScheme, previewScheme)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "Menu Bar Preview"))
         .accessibilityValue(presentation.title)
@@ -307,17 +486,17 @@ private struct MenuBarMockup: View {
     private var wallpaper: some View {
         ZStack {
             LinearGradient(
-                colors: colorScheme == .dark
+                colors: previewScheme == .dark
                     ? [Color(red: 0.12, green: 0.14, blue: 0.24), Color(red: 0.24, green: 0.16, blue: 0.32)]
                     : [Color(red: 0.62, green: 0.76, blue: 0.96), Color(red: 0.93, green: 0.78, blue: 0.86)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [Color.accentColor.opacity(0.45), .clear],
+                colors: [Color.accentColor.opacity(0.42), .clear],
                 center: UnitPoint(x: 0.82, y: 1.1),
                 startRadius: 4,
-                endRadius: 180
+                endRadius: 160
             )
         }
     }
@@ -348,7 +527,7 @@ private struct MenuBarMockup: View {
                 if let image = MenuBarFlagImageFactory.flagImage(
                     for: countryCode,
                     style: flagStyle,
-                    appearance: NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+                    appearance: NSAppearance(named: previewScheme == .dark ? .darkAqua : .aqua)
                 ) {
                     Image(nsImage: image)
                         .interpolation(flagStyle == .pixel ? .none : .high)
@@ -362,7 +541,7 @@ private struct MenuBarMockup: View {
                         .transition(.scale.combined(with: .opacity))
                 }
             }
-            .id("\(flagStyle.rawValue)/\(countryCode)")
+            .id("\(flagStyle.rawValue)/\(countryCode)/\(previewScheme == .dark)")
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         case .systemSymbol(let name):
             Image(systemName: name)
@@ -378,9 +557,16 @@ private struct MenuBarMockup: View {
     }
 }
 
-// MARK: - 国旗风格
+// MARK: - 国旗风格分组浏览
 
-/// 四列风格网格：选中框在格子之间滑动，选中的旗面轻弹一下。
+private struct FlagStyleSection: Identifiable {
+    let id: String
+    let title: String
+    let columns: Int
+    let styles: [CountryFlagStyle]
+}
+
+/// 三组满行网格：经典旗面（4×1）、创意器物（3×2）、代码徽章（3×1），选中框跨组平滑移动。
 private struct FlagStyleGrid: View {
     @Binding var selection: CountryFlagStyle
     let sampleCountryCode: String
@@ -388,24 +574,58 @@ private struct FlagStyleGrid: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bounce = 0
 
+    private var sections: [FlagStyleSection] {
+        [
+            FlagStyleSection(
+                id: "classic",
+                title: String(localized: "Classic flags"),
+                columns: 4,
+                styles: [.cartoon, .gradient, .square, .pixel]
+            ),
+            FlagStyleSection(
+                id: "objects",
+                title: String(localized: "Crafted objects"),
+                columns: 3,
+                styles: [.foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid]
+            ),
+            FlagStyleSection(
+                id: "badges",
+                title: String(localized: "Code badges"),
+                columns: 3,
+                styles: [.capsule, .code, .codeStamp]
+            )
+        ]
+    }
+
     var body: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4),
-            spacing: 8
-        ) {
-            ForEach(CountryFlagStyle.allCases) { style in
-                FlagStyleTile(
-                    style: style,
-                    sampleCountryCode: sampleCountryCode,
-                    isSelected: selection == style,
-                    namespace: namespace,
-                    bounce: bounce
-                ) {
-                    guard selection != style else { return }
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.25)) {
-                        selection = style
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(section.title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 2)
+
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: section.columns),
+                        spacing: 8
+                    ) {
+                        ForEach(section.styles) { style in
+                            FlagStyleTile(
+                                style: style,
+                                sampleCountryCode: sampleCountryCode,
+                                isSelected: selection == style,
+                                namespace: namespace,
+                                bounce: bounce
+                            ) {
+                                guard selection != style else { return }
+                                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.25)) {
+                                    selection = style
+                                }
+                                bounce += 1
+                            }
+                        }
                     }
-                    bounce += 1
                 }
             }
         }

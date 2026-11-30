@@ -241,7 +241,7 @@ final class FlagStyleRenderingTests: XCTestCase {
     }
 
     func testVinylRecordAndRetroTVDrawDistinctSilhouettes() throws {
-        XCTAssertEqual(CountryFlagStyle.allCases.count, 12)
+        XCTAssertEqual(CountryFlagStyle.allCases.count, 13)
 
         let vinyl = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .vinylRecord))
         XCTAssertEqual(vinyl.size, NSSize(width: 26, height: 18))
@@ -263,6 +263,36 @@ final class FlagStyleRenderingTests: XCTestCase {
         let powerLED = try XCTUnwrap(tvBitmap.colorAt(x: 42, y: 29)?.usingColorSpace(.deviceRGB))
         XCTAssertGreaterThan(powerLED.greenComponent, 0.6)
         XCTAssertLessThan(try XCTUnwrap(tvBitmap.colorAt(x: 26, y: 35)).alphaComponent, 0.15)
+    }
+
+    func testPolaroidDrawsPaperFrameFlagWindowAndBottomCode() throws {
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .polaroid))
+        XCTAssertEqual(image.size, NSSize(width: 16, height: 18))
+        XCTAssertFalse(image.isTemplate)
+        let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+
+        // 左侧暖白相纸边框。
+        let paper = try XCTUnwrap(bitmap.colorAt(x: 3, y: 18)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(paper.alphaComponent, 0.95)
+        XCTAssertGreaterThan(min(paper.redComponent, paper.greenComponent, paper.blueComponent), 0.88)
+        XCTAssertGreaterThanOrEqual(paper.redComponent, paper.blueComponent)
+
+        // 上部方形相片窗内的日本红日。
+        let disc = try XCTUnwrap(bitmap.colorAt(x: 16, y: 14)?.usingColorSpace(.deviceRGB))
+        XCTAssertGreaterThan(disc.redComponent, 0.6)
+        XCTAssertLessThan(disc.greenComponent, 0.35)
+
+        // 宽底边留白上的炭灰微缩国家代码。
+        var codePixels = 0
+        for y in 24..<34 {
+            for x in 6..<26 {
+                let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                if pixel.alphaComponent > 0.7, pixel.redComponent < 0.72 {
+                    codePixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(codePixels, 8, "Polaroid chin lost readable country code")
     }
 
     func testRemovedStylesMigrateToTheDefaultFlag() throws {
@@ -299,7 +329,7 @@ final class FlagStyleRenderingTests: XCTestCase {
         }
         for style in [
             CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame,
-            .boardingTag, .vinylRecord, .retroTV
+            .boardingTag, .vinylRecord, .retroTV, .polaroid
         ] {
             XCTAssertNil(MenuBarFlagImageFactory.flagImage(for: "invalid", style: style))
             let fallback = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "ZZ", style: style))

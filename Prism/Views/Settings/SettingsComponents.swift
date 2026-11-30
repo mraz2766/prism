@@ -35,10 +35,11 @@ enum SettingsFocus {
     }
 }
 
-/// 一组设置：带彩色小图标的标题、圆角卡片和可选脚注。
+/// 一组设置：带彩色小图标的标题、可选右侧徽标、圆角卡片和可选脚注。
 struct SettingsGroup<Content: View>: View {
     let title: String
     let systemImage: String
+    var badge: String? = nil
     var footer: String? = nil
     @ViewBuilder let content: Content
 
@@ -49,8 +50,18 @@ struct SettingsGroup<Content: View>: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if let badge {
+                    Spacer(minLength: 8)
+                    Text(badge)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .transition(.opacity)
+                }
             }
-            .padding(.leading, 2)
+            .padding(.horizontal, 2)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 

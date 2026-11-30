@@ -16,6 +16,8 @@ enum CountryFlagArtworkStyle: Sendable {
     case vinylRecord
     /// 复古显像管电视外壳，内嵌微光扫描线屏幕与右侧旋钮。
     case retroTV
+    /// 暖白竖向拍立得相纸，上部嵌微光泽方形旗面，宽底边印制微缩国家代码。
+    case polaroid
 
     /// 宽高比（宽 / 高）。
     var aspectRatio: CGFloat {
@@ -24,6 +26,7 @@ enum CountryFlagArtworkStyle: Sendable {
         case .foldedSticker: 4.0 / 3.0
         case .filmFrame, .boardingTag: 24.0 / 18.0
         case .vinylRecord, .retroTV: 26.0 / 18.0
+        case .polaroid: 16.0 / 18.0
         }
     }
 
@@ -32,6 +35,7 @@ enum CountryFlagArtworkStyle: Sendable {
         switch self {
         case .boardingTag: 24.0 / 28.0
         case .filmFrame: 24.0 / 26.0
+        case .polaroid: 16.0 / 22.0
         default: 1.0
         }
     }
@@ -103,8 +107,8 @@ enum CountryFlagArtworkFactory {
             }
             image.isTemplate = false
             return image
-        case .filmFrame, .boardingTag, .vinylRecord, .retroTV:
-            let flag = style == .vinylRecord
+        case .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid:
+            let flag = (style == .vinylRecord || style == .polaroid)
                 ? (CountryFlag.squareImage(for: code) ?? CountryFlag.gradientImage(for: code))
                 : (CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code))
             let image = NSImage(size: size, flipped: false) { rect in
@@ -113,6 +117,7 @@ enum CountryFlagArtworkFactory {
                 case .boardingTag: drawBoardingTag(flag: flag, code: code, in: rect)
                 case .vinylRecord: drawVinylRecord(flag: flag, code: code, in: rect)
                 case .retroTV: drawRetroTV(flag: flag, code: code, in: rect)
+                case .polaroid: drawPolaroid(flag: flag, code: code, in: rect)
                 case .pixel, .foldedSticker: break
                 }
                 return true
@@ -122,16 +127,17 @@ enum CountryFlagArtworkFactory {
         }
     }
 
-    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；贴纸/胶片/票签 24×18pt；唱片/电视 26×18pt。
+    /// 菜单栏 18pt 高画布：像素国旗每格 1.5pt（Retina 下正好 3 像素）；拍立得 16×18pt；贴纸/胶片/票签 24×18pt；唱片/电视 26×18pt。
     static func menuBarImage(for countryCode: String, style: CountryFlagArtworkStyle) -> NSImage? {
         let canvas: NSSize = switch style {
+        case .polaroid: NSSize(width: 16, height: 18)
         case .pixel: NSSize(width: 18, height: 18)
         case .foldedSticker, .filmFrame, .boardingTag: NSSize(width: 24, height: 18)
         case .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
-        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV: canvas
+        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid: canvas
         }
         guard let flag = image(for: countryCode, style: style, size: flagSize) else { return nil }
         let image = NSImage(size: canvas, flipped: false) { _ in
@@ -875,5 +881,80 @@ enum CountryFlagArtworkFactory {
         let ledR = 0.45 * s
         NSColor(calibratedRed: 0.204, green: 0.780, blue: 0.349, alpha: 1).setFill()
         NSBezierPath(ovalIn: NSRect(x: ledCenter.x - ledR, y: ledCenter.y - ledR, width: ledR * 2, height: ledR * 2)).fill()
+    }
+
+    // MARK: 拍立得相纸
+
+    private static func drawPolaroid(flag: NSImage?, code: String, in rect: NSRect) {
+        let sx = rect.width / 16
+        let sy = rect.height / 18
+        let s = min(sx, sy)
+        func ptRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+            NSRect(x: rect.minX + x * sx, y: rect.minY + y * sy, width: w * sx, height: h * sy)
+        }
+
+        // 1. 暖白哑光相纸卡片与柔和底影。
+        let cardRect = ptRect(1.0, 1.0, 14.0, 16.0)
+        let cardRadius = 1.15 * s
+        let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: cardRadius, yRadius: cardRadius)
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor(calibratedRed: 0.16, green: 0.13, blue: 0.09, alpha: 0.24)
+        shadow.shadowBlurRadius = 0.55 * s
+        shadow.shadowOffset = NSSize(width: 0, height: -0.35 * s)
+        shadow.set()
+        NSColor(calibratedRed: 0.980, green: 0.973, blue: 0.953, alpha: 1).setFill()
+        cardPath.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        cardPath.addClip()
+        NSGradient(colors: [
+            NSColor(calibratedRed: 0.990, green: 0.985, blue: 0.968, alpha: 1),
+            NSColor(calibratedRed: 0.945, green: 0.929, blue: 0.894, alpha: 1)
+        ])?.draw(
+            from: NSPoint(x: cardRect.midX, y: cardRect.maxY),
+            to: NSPoint(x: cardRect.midX, y: cardRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        // 2. 上部微光泽方形国旗相片窗。
+        let photoRect = ptRect(2.2, 6.2, 11.6, 9.6)
+        let photoPath = NSBezierPath(roundedRect: photoRect, xRadius: 0.65 * s, yRadius: 0.65 * s)
+        NSGraphicsContext.saveGraphicsState()
+        photoPath.addClip()
+        drawAspectFilledFlag(flag, code: code, in: photoRect)
+        NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.18),
+            NSColor.white.withAlphaComponent(0)
+        ])?.draw(
+            from: NSPoint(x: photoRect.minX, y: photoRect.maxY),
+            to: NSPoint(x: photoRect.maxX, y: photoRect.minY),
+            options: []
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.black.withAlphaComponent(0.24).setStroke()
+        photoPath.lineWidth = max(0.35, 0.38 * s)
+        photoPath.stroke()
+
+        // 3. 经典宽下巴留白上的微缩国家代码。
+        let label = NSAttributedString(string: code, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 4.2 * s, weight: .heavy),
+            .foregroundColor: NSColor(calibratedRed: 0.20, green: 0.19, blue: 0.17, alpha: 0.96),
+            .kern: 0.35 * s
+        ])
+        let textSize = label.size()
+        label.draw(at: NSPoint(
+            x: cardRect.midX - textSize.width / 2,
+            y: rect.minY + 3.6 * sy - textSize.height / 2
+        ))
+
+        // 4. 外缘暖灰细描边，保证在浅色菜单栏上仍有清晰轮廓。
+        NSColor(calibratedRed: 0.35, green: 0.31, blue: 0.26, alpha: 0.44).setStroke()
+        cardPath.lineWidth = max(0.45, 0.5 * s)
+        cardPath.stroke()
     }
 }

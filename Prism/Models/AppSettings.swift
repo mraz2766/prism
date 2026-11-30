@@ -96,6 +96,16 @@ enum MenuBarDisplayMode: String, CaseIterable, Codable, Identifiable, Sendable {
         case .custom: String(localized: "Custom")
         }
     }
+
+    var shortLabel: String {
+        switch self {
+        case .flagAndCode: String(localized: "Flag + Code")
+        case .flagAndCity: String(localized: "Flag + City")
+        case .countryCode: String(localized: "Code only")
+        case .flagOnly: String(localized: "Flag only")
+        case .custom: String(localized: "Custom")
+        }
+    }
 }
 
 enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -109,6 +119,7 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case boardingTag
     case vinylRecord
     case retroTV
+    case polaroid
     case capsule
     case code
     case codeStamp
@@ -126,6 +137,7 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .boardingTag: String(localized: "Boarding tag")
         case .vinylRecord: String(localized: "Vinyl record")
         case .retroTV: String(localized: "Retro TV")
+        case .polaroid: String(localized: "Polaroid")
         case .capsule: String(localized: "Flag capsule")
         case .code: String(localized: "Flag color code")
         case .codeStamp: String(localized: "Code stamp")
@@ -141,6 +153,7 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .boardingTag: .boardingTag
         case .vinylRecord: .vinylRecord
         case .retroTV: .retroTV
+        case .polaroid: .polaroid
         default: nil
         }
     }
