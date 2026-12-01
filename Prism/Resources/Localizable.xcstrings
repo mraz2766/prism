@@ -400,9 +400,11 @@
     "WebRTC used a public IP from a different region or without a matching region, suggesting traffic took a different route." : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"WebRTC 使用了不同地区或无法归入同一地区的公网 IP，说明该连接可能走了另一条出口路径。"}}}},
     "Local or mDNS candidates, blocked STUN, or missing IP-family references prevent a reliable comparison." : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"仅有本地或 mDNS 候选、STUN 受阻，或缺少同协议栈参考地址，暂无法得出可靠结论。"}}}},
     "Match" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"一致"}}}},
-    "Same region" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"同区不同 IP"}}}},
+    "Same region" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"同地区"}}}},
     "Different" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"路径不同"}}}},
-    "No reference" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"缺少参照"}}}}
+    "No reference" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"缺少参照"}}}},
+    "No leak" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"未泄露"}}}},
+    "No cross-region leak detected. WebRTC resolved a different IP in the same region, which is common on multi-exit or load-balanced proxies." : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"未发现跨区泄露。WebRTC 解析出同地区的另一个公网 IP，这在使用多出口或负载均衡的代理节点上很常见。"}}}}
   },
   "version" : "1.0"
 }

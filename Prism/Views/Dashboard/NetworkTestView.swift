@@ -242,7 +242,8 @@ struct NetworkTestView: View {
                     accent: accent,
                     verdict: summary.quality?.color ?? accent,
                     failure: StatusPalette.offline
-                )
+                ),
+                isVisible: environment.dashboardNavigation.isWindowVisible
             )
             .accessibilityHidden(true)
         }
@@ -419,10 +420,13 @@ extension NetworkTestQuality {
 private struct OpticalBenchCanvas: View {
     let input: OpticalBenchInput
     let palette: OpticalBenchRenderer.Palette
+    let isVisible: Bool
     @State private var kinematics = OpticalBenchKinematics()
 
     var body: some View {
-        TimelineView(.animation(paused: input.reduceMotion)) { context in
+        let paused = input.reduceMotion || !isVisible
+        let interval: TimeInterval? = input.phase == .running ? nil : (1.0 / 30.0)
+        TimelineView(.animation(minimumInterval: interval, paused: paused)) { context in
             let frame = kinematics.frame(at: context.date.timeIntervalSinceReferenceDate, input: input)
             Canvas { graphics, size in
                 OpticalBenchRenderer.draw(frame, palette: palette, in: &graphics, size: size)
@@ -584,7 +588,7 @@ private struct OpticalSiteRow: View {
 
 // MARK: - WebRTC 详情弹窗
 
-private struct WebRTCStatusPresentation {
+struct WebRTCStatusPresentation {
     let label: String
     let color: Color
     let symbol: String
@@ -632,15 +636,15 @@ private struct WebRTCStatusPresentation {
         case .complete:
             switch model.webRTCAssessment {
             case .matchesObservedExit:
-                label = String(localized: "Exits match")
+                label = String(localized: "No leak")
                 color = StatusPalette.online
                 symbol = "checkmark.circle.fill"
                 description = String(localized: "WebRTC public candidates match the observed HTTP exit in this app.")
             case .sameRegionDifferentIP:
-                label = String(localized: "Same region, different IP")
-                color = StatusPalette.confirming
-                symbol = "info.circle.fill"
-                description = String(localized: "WebRTC resolved a different IP in the same region, which is common on multi-exit or load-balanced proxies.")
+                label = String(localized: "No leak")
+                color = StatusPalette.online
+                symbol = "checkmark.circle.fill"
+                description = String(localized: "No cross-region leak detected. WebRTC resolved a different IP in the same region, which is common on multi-exit or load-balanced proxies.")
             case .differentPath:
                 label = String(localized: "Exits differ")
                 color = StatusPalette.offline
@@ -778,8 +782,7 @@ private struct WebRTCDetailsPopover: View {
 
     private func matchColor(_ match: WebRTCReport.CandidateMatch) -> Color {
         switch match {
-        case .exactMatch: StatusPalette.online
-        case .sameRegionDifferentIP: StatusPalette.confirming
+        case .exactMatch, .sameRegionDifferentIP: StatusPalette.online
         case .differentPath: StatusPalette.offline
         case .uncomparable: .secondary
         }

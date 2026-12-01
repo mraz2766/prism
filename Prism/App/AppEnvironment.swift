@@ -14,6 +14,7 @@ final class DashboardNavigationModel {
     }
 
     var destination: Destination = .overview
+    var isWindowVisible = false
 }
 
 @MainActor

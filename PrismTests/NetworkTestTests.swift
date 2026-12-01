@@ -362,6 +362,50 @@ final class NetworkTestViewModelTests: XCTestCase {
         XCTAssertEqual(model.evaluatedWebRTCCandidates.map(\.countryCode), ["JP"])
         XCTAssertEqual(model.httpCountryCode(for: "35.78.105.111", isPrimary: true), "JP")
     }
+
+    func testSameRegionMultiExitPresentsAsNoLeakWhileDifferentRegionStillWarns() async {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP",
+            "180.173.166.20": "CN"
+        ])
+
+        let exactModel = NetworkTestViewModel(
+            probe: RecordingLatencyProbe(),
+            rtc: StaticRTCProbe(report: WebRTCReport(candidates: [
+                ICECandidate(address: "35.78.105.111", kind: "srflx", transport: "udp")
+            ])),
+            countryLookup: lookup
+        )
+        await exactModel.start(httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil), httpCountryCode: "JP").value
+        let exactPresentation = WebRTCStatusPresentation(model: exactModel, accent: .blue)
+        XCTAssertEqual(exactPresentation.label, String(localized: "No leak"))
+        XCTAssertEqual(exactPresentation.symbol, "checkmark.circle.fill")
+
+        let sameRegionModel = NetworkTestViewModel(
+            probe: RecordingLatencyProbe(),
+            rtc: StaticRTCProbe(report: WebRTCReport(candidates: [
+                ICECandidate(address: "54.178.209.183", kind: "srflx", transport: "udp")
+            ])),
+            countryLookup: lookup
+        )
+        await sameRegionModel.start(httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil), httpCountryCode: "JP").value
+        let sameRegionPresentation = WebRTCStatusPresentation(model: sameRegionModel, accent: .blue)
+        XCTAssertEqual(sameRegionPresentation.label, String(localized: "No leak"))
+        XCTAssertEqual(sameRegionPresentation.symbol, "checkmark.circle.fill")
+
+        let differentRegionModel = NetworkTestViewModel(
+            probe: RecordingLatencyProbe(),
+            rtc: StaticRTCProbe(report: WebRTCReport(candidates: [
+                ICECandidate(address: "180.173.166.20", kind: "srflx", transport: "udp")
+            ])),
+            countryLookup: lookup
+        )
+        await differentRegionModel.start(httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil), httpCountryCode: "JP").value
+        let differentRegionPresentation = WebRTCStatusPresentation(model: differentRegionModel, accent: .blue)
+        XCTAssertEqual(differentRegionPresentation.label, String(localized: "Exits differ"))
+        XCTAssertEqual(differentRegionPresentation.symbol, "exclamationmark.circle.fill")
+    }
 }
 
 private struct MockCountryLookup: CountryLookingUp {

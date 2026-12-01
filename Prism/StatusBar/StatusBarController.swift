@@ -78,6 +78,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let flagStyle: CountryFlagStyle
         let appearanceMode: AppearanceMode
         let isDarkMenuBar: Bool
+        let effectiveAppearanceName: NSAppearance.Name
         let toolTip: String
         let accessibilityLabel: String
     }
@@ -146,16 +147,20 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.handleAppearanceChange() }
+            Task { @MainActor [weak self] in self?.handleAppearanceChange(forceRefresh: true) }
         }
         render()
     }
 
-    private func handleAppearanceChange() {
-        imageCache.removeAll()
-        lastRendered = nil
+    private func handleAppearanceChange(forceRefresh: Bool = false) {
+        if forceRefresh {
+            imageCache.removeAll()
+            lastRendered = nil
+        }
         render()
-        statusItem.button?.needsDisplay = true
+        if forceRefresh {
+            statusItem.button?.needsDisplay = true
+        }
     }
 
     @objc private func handleClick(_ sender: NSStatusBarButton) {
@@ -206,6 +211,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             accessibilityLabel = status.shortLabel
         }
 
+        let effectiveAppearanceName = button.effectiveAppearance.name
         let isDarkMenuBar = (button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
 
         // 时间戳等无关字段变化时不重绘菜单栏。
@@ -214,11 +220,14 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             flagStyle: flagStyle,
             appearanceMode: environment.settings.appearanceMode,
             isDarkMenuBar: isDarkMenuBar,
+            effectiveAppearanceName: effectiveAppearanceName,
             toolTip: toolTip,
             accessibilityLabel: accessibilityLabel
         )
         guard state != lastRendered else { return }
-        if state.appearanceMode != lastRendered?.appearanceMode || state.isDarkMenuBar != lastRendered?.isDarkMenuBar {
+        if state.appearanceMode != lastRendered?.appearanceMode
+            || state.isDarkMenuBar != lastRendered?.isDarkMenuBar
+            || state.effectiveAppearanceName != lastRendered?.effectiveAppearanceName {
             imageCache.removeAll()
         }
         let indicatorChanged = lastRendered.map {

@@ -3,7 +3,10 @@ import SwiftUI
 
 @MainActor
 final class DashboardWindowController: NSWindowController, NSWindowDelegate {
+    private let navigation: DashboardNavigationModel
+
     init(environment: AppEnvironment) {
+        navigation = environment.dashboardNavigation
         let rootView = DashboardRootView()
             .environment(environment)
         let window = NSWindow(
@@ -37,11 +40,25 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
 
     func showWindow() {
         guard let window else { return }
+        navigation.isWindowVisible = true
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
+        navigation.isWindowVisible = false
         window?.orderOut(nil)
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        navigation.isWindowVisible = false
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        navigation.isWindowVisible = true
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        navigation.isWindowVisible = (window?.isVisible == true) && (window?.occlusionState.contains(.visible) == true)
     }
 }
