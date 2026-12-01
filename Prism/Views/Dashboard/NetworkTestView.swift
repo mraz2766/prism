@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 网络测试页：整页是一张「光学分光台」单卡。
@@ -14,6 +15,8 @@ struct NetworkTestView: View {
     @State private var headerHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
     @State private var rowExtraHeights: [String: CGFloat] = [:]
+    @State private var showingWebRTCDetails = false
+    @State private var hoveringWebRTC = false
 
     private var model: NetworkTestViewModel { environment.networkTestViewModel }
     private var accent: Color { environment.settings.accentColorChoice.color }
@@ -143,12 +146,16 @@ struct NetworkTestView: View {
                 model.stop()
             } else {
                 let addresses: IPAddressSet
-                if case .online(let info) = environment.networkViewModel.status {
+                let countryCode: String?
+                switch environment.networkViewModel.status {
+                case .online(let info), .locating(let info), .locationUnavailable(let info, _):
                     addresses = info.addresses
-                } else {
+                    countryCode = info.location.countryCode.isEmpty ? nil : info.location.countryCode
+                default:
                     addresses = .init(ipv4: nil, ipv6: nil)
+                    countryCode = nil
                 }
-                model.start(httpAddresses: addresses)
+                model.start(httpAddresses: addresses, httpCountryCode: countryCode)
             }
         } label: {
             Label {
@@ -334,59 +341,50 @@ struct NetworkTestView: View {
 
     // MARK: WebRTC
 
+    private var webRTCPresentation: WebRTCStatusPresentation {
+        WebRTCStatusPresentation(model: model, accent: accent)
+    }
+
     private var webRTCStatus: some View {
-        Label {
-            Text("WebRTC · \(webRTCLabel)")
-                .contentTransition(reduceMotion ? .identity : .opacity)
-        } icon: {
-            Image(systemName: webRTCSymbol)
-                .symbolEffect(.pulse, isActive: model.webRTCRunning && !reduceMotion)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace, options: .nonRepeating))
-                .accessibilityHidden(true)
+        let presentation = webRTCPresentation
+        return Button {
+            showingWebRTCDetails.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Label {
+                    Text("WebRTC · \(presentation.label)")
+                        .contentTransition(reduceMotion ? .identity : .opacity)
+                } icon: {
+                    Image(systemName: presentation.symbol)
+                        .symbolEffect(.pulse, isActive: model.webRTCRunning && !reduceMotion)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace, options: .nonRepeating))
+                        .accessibilityHidden(true)
+                }
+                if model.webRTC != nil, !model.webRTCRunning {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .opacity(0.65)
+                        .accessibilityHidden(true)
+                }
+            }
+            .tagCapsule(
+                foreground: presentation.color,
+                background: presentation.color.opacity(
+                    hoveringWebRTC || showingWebRTCDetails
+                        ? TagCapsuleMetrics.backgroundOpacity + 0.08
+                        : TagCapsuleMetrics.backgroundOpacity
+                )
+            )
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: presentation.label)
         }
-        .tagCapsule(webRTCColor)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: webRTCLabel)
+        .buttonStyle(.plain)
+        .onHover { hoveringWebRTC = $0 }
+        .popover(isPresented: $showingWebRTCDetails, arrowEdge: .bottom) {
+            WebRTCDetailsPopover(model: model, presentation: presentation)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("network-test.webrtc-status")
-        .help(String(localized: "WebRTC compares this app's observed exits only. Matching exits do not guarantee privacy in other browsers; missing public candidates or a comparable exit means the result is unknown."))
-    }
-
-    private var webRTCLabel: String {
-        if model.phase == .invalidated { return String(localized: "Test again") }
-        if model.webRTCRunning { return String(localized: "Checking…") }
-        guard let report = model.webRTC else { return String(localized: "Not tested") }
-        switch report.outcome {
-        case .cancelled: return String(localized: "Stopped")
-        case .unavailable: return String(localized: "Check unavailable")
-        case .timedOut: return String(localized: "Check timed out")
-        case .complete:
-            switch report.assessment(httpAddresses: model.httpAddresses) {
-            case .differentPath: return String(localized: "Exits differ")
-            case .matchesObservedExit: return String(localized: "Exits match")
-            case .inconclusive: return String(localized: "Unable to determine")
-            }
-        }
-    }
-
-    private var webRTCColor: Color {
-        if model.webRTCRunning { return accent }
-        guard let report = model.webRTC, model.phase != .invalidated else { return .secondary }
-        switch report.assessment(httpAddresses: model.httpAddresses) {
-        case .differentPath: return StatusPalette.confirming
-        case .matchesObservedExit: return StatusPalette.online
-        case .inconclusive: return .secondary
-        }
-    }
-
-    private var webRTCSymbol: String {
-        if model.webRTCRunning { return "dot.radiowaves.left.and.right" }
-        if model.phase == .invalidated { return "arrow.clockwise" }
-        guard let report = model.webRTC else { return "minus.circle" }
-        switch report.assessment(httpAddresses: model.httpAddresses) {
-        case .matchesObservedExit: return "checkmark.circle.fill"
-        case .differentPath: return "exclamationmark.circle.fill"
-        case .inconclusive: return "questionmark.circle"
-        }
+        .help(String(localized: "Click to inspect WebRTC and HTTP exit addresses."))
     }
 
     private var phaseLabel: String {
@@ -581,5 +579,290 @@ private struct OpticalSiteRow: View {
             }
         }
         .font(.caption.monospacedDigit())
+    }
+}
+
+// MARK: - WebRTC 详情弹窗
+
+private struct WebRTCStatusPresentation {
+    let label: String
+    let color: Color
+    let symbol: String
+    let description: String
+
+    @MainActor
+    init(model: NetworkTestViewModel, accent: Color) {
+        if model.phase == .invalidated {
+            label = String(localized: "Test again")
+            color = .secondary
+            symbol = "arrow.clockwise"
+            description = String(localized: "Network changed since this test started. Run a new test to refresh WebRTC candidates.")
+            return
+        }
+        if model.webRTCRunning {
+            label = String(localized: "Checking…")
+            color = accent
+            symbol = "dot.radiowaves.left.and.right"
+            description = String(localized: "Gathering WebRTC ICE candidates in this app's WebKit.")
+            return
+        }
+        guard let report = model.webRTC else {
+            label = String(localized: "Not tested")
+            color = .secondary
+            symbol = "minus.circle"
+            description = String(localized: "Run a network test to compare WebRTC and HTTP exits in this app.")
+            return
+        }
+        switch report.outcome {
+        case .cancelled:
+            label = String(localized: "Stopped")
+            color = .secondary
+            symbol = "minus.circle"
+            description = String(localized: "WebRTC collection was stopped before completion.")
+        case .unavailable:
+            label = String(localized: "Check unavailable")
+            color = .secondary
+            symbol = "questionmark.circle"
+            description = String(localized: "WebKit could not run WebRTC ICE gathering.")
+        case .timedOut:
+            label = String(localized: "Check timed out")
+            color = .secondary
+            symbol = "questionmark.circle"
+            description = String(localized: "STUN probing timed out before ICE gathering finished.")
+        case .complete:
+            switch model.webRTCAssessment {
+            case .matchesObservedExit:
+                label = String(localized: "Exits match")
+                color = StatusPalette.online
+                symbol = "checkmark.circle.fill"
+                description = String(localized: "WebRTC public candidates match the observed HTTP exit in this app.")
+            case .sameRegionDifferentIP:
+                label = String(localized: "Same region, different IP")
+                color = StatusPalette.confirming
+                symbol = "info.circle.fill"
+                description = String(localized: "WebRTC resolved a different IP in the same region, which is common on multi-exit or load-balanced proxies.")
+            case .differentPath:
+                label = String(localized: "Exits differ")
+                color = StatusPalette.offline
+                symbol = "exclamationmark.circle.fill"
+                description = String(localized: "WebRTC used a public IP from a different region or without a matching region, suggesting traffic took a different route.")
+            case .inconclusive, nil:
+                label = String(localized: "Unable to determine")
+                color = .secondary
+                symbol = "questionmark.circle"
+                description = String(localized: "Local or mDNS candidates, blocked STUN, or missing IP-family references prevent a reliable comparison.")
+            }
+        }
+    }
+}
+
+private struct WebRTCDetailsPopover: View {
+    let model: NetworkTestViewModel
+    let presentation: WebRTCStatusPresentation
+
+    private var evaluatedCandidates: [WebRTCReport.EvaluatedCandidate] {
+        model.evaluatedWebRTCCandidates
+    }
+
+    private var hasObservedHTTPAddress: Bool {
+        model.httpAddresses.ipv4 != nil || model.httpAddresses.ipv6 != nil
+    }
+
+    private var isPrimaryIPv6: Bool {
+        model.httpAddresses.ipv4 == nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("WebRTC · \(presentation.label)")
+                        .font(.headline)
+                } icon: {
+                    Image(systemName: presentation.symbol)
+                        .foregroundStyle(presentation.color)
+                }
+                Text(presentation.description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            sectionHeader(String(localized: "Observed HTTP exit"))
+            if hasObservedHTTPAddress {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let ipv4 = model.httpAddresses.ipv4 {
+                        WebRTCAddressItemRow(
+                            address: ipv4,
+                            metadata: "IPv4",
+                            countryCode: model.httpCountryCode(for: ipv4, isPrimary: true),
+                            badgeLabel: nil,
+                            badgeColor: nil
+                        )
+                    }
+                    if let ipv6 = model.httpAddresses.ipv6 {
+                        WebRTCAddressItemRow(
+                            address: ipv6,
+                            metadata: "IPv6",
+                            countryCode: model.httpCountryCode(for: ipv6, isPrimary: isPrimaryIPv6),
+                            badgeLabel: nil,
+                            badgeColor: nil
+                        )
+                    }
+                }
+            } else {
+                Text(String(localized: "Unavailable"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            sectionHeader(String(localized: "WebRTC public candidates"))
+            if evaluatedCandidates.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(localized: "No public ICE candidates collected"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let count = model.webRTC?.localOrMDNSCandidateCount, count > 0 {
+                        Text("Local or mDNS candidates: \(count)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(evaluatedCandidates) { item in
+                        WebRTCAddressItemRow(
+                            address: item.candidate.address,
+                            metadata: "\(item.candidate.kind.uppercased()) · \(item.candidate.transport.uppercased())",
+                            countryCode: item.countryCode,
+                            badgeLabel: matchLabel(item.match),
+                            badgeColor: matchColor(item.match)
+                        )
+                    }
+                    if let count = model.webRTC?.localOrMDNSCandidateCount, count > 0 {
+                        Text("Local or mDNS candidates: \(count)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            Text(String(localized: "Region tags use the offline country database. No camera or microphone is used."))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(width: 348, alignment: .leading)
+        .accessibilityIdentifier("network-test.webrtc-popover")
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
+
+    private func matchLabel(_ match: WebRTCReport.CandidateMatch) -> String {
+        switch match {
+        case .exactMatch: String(localized: "Match")
+        case .sameRegionDifferentIP: String(localized: "Same region")
+        case .differentPath: String(localized: "Different")
+        case .uncomparable: String(localized: "No reference")
+        }
+    }
+
+    private func matchColor(_ match: WebRTCReport.CandidateMatch) -> Color {
+        switch match {
+        case .exactMatch: StatusPalette.online
+        case .sameRegionDifferentIP: StatusPalette.confirming
+        case .differentPath: StatusPalette.offline
+        case .uncomparable: .secondary
+        }
+    }
+}
+
+private struct WebRTCAddressItemRow: View {
+    let address: String
+    let metadata: String
+    let countryCode: String?
+    let badgeLabel: String?
+    let badgeColor: Color?
+
+    @State private var copied = false
+    @State private var resetTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var countryDisplay: String? {
+        guard let countryCode, !countryCode.isEmpty else { return nil }
+        let code = countryCode.uppercased()
+        if let localized = Locale.autoupdatingCurrent.localizedString(forRegionCode: code) {
+            return "\(code) · \(localized)"
+        }
+        return code
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(address)
+                    .font(.system(.callout, design: .monospaced).weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(address)
+                HStack(spacing: 6) {
+                    Text(metadata)
+                        .foregroundStyle(.tertiary)
+                    if let countryDisplay {
+                        Text(verbatim: "·")
+                            .foregroundStyle(.tertiary)
+                        Text(countryDisplay)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption2)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if let badgeLabel, let badgeColor {
+                Text(badgeLabel)
+                    .tagCapsule(badgeColor)
+            }
+
+            Button(action: copy) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(copied ? AnyShapeStyle(StatusPalette.online) : AnyShapeStyle(.secondary))
+                    .frame(width: 24, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(copied ? StatusPalette.online.opacity(0.12) : Color.primary.opacity(0.04))
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(copied ? String(localized: "Copied") : String(localized: "Copy IP address"))
+            .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy IP address"))
+        }
+        .onDisappear { resetTask?.cancel() }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(address, forType: .string)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { copied = true }
+        resetTask?.cancel()
+        resetTask = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { copied = false }
+        }
     }
 }

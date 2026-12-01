@@ -61,9 +61,13 @@ final class AppEnvironment {
             : nil
         let defaults: UserDefaults = isUITesting ? Self.makeUITestDefaults(showcase: isShowcase) : .standard
         settings = SettingsStore(defaults: defaults)
+        let countryLookup: any CountryLookingUp = isUITesting
+            ? PreviewCountryLookup(country: ProcessInfo.processInfo.arguments.contains("--ui-testing-offline-country") ? "JP" : nil)
+            : OfflineCountryLookup()
         networkTestViewModel = NetworkTestViewModel(
             probe: isUITesting ? PreviewNetworkTestProbe(variedLatencies: isShowcase) : NetworkTestService(),
-            rtc: isUITesting ? PreviewWebRTCProbe() : WebRTCProbe()
+            rtc: isUITesting ? PreviewWebRTCProbe() : WebRTCProbe(),
+            countryLookup: countryLookup
         )
         cityLocalizer = isUITesting
             ? CityLocalizer(defaults: defaults, lookup: nil)
@@ -114,9 +118,7 @@ final class AppEnvironment {
             privacyProvider: privacy,
             cache: cache,
             history: historyStore,
-            countryLookup: isUITesting
-                ? PreviewCountryLookup(country: ProcessInfo.processInfo.arguments.contains("--ui-testing-offline-country") ? "JP" : nil)
-                : OfflineCountryLookup()
+            countryLookup: countryLookup
         )
         networkViewModel = NetworkStatusViewModel(service: lookupService)
         let domesticProbe: any DomesticIPv4Probing = isUITesting

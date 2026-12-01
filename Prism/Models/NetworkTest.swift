@@ -73,9 +73,34 @@ struct ICECandidate: Identifiable, Equatable, Sendable {
             if b[0] & 0xFE == 0xFC || (b[0] == 0xFE && b[1] & 0xC0 == 0x80) || b.dropLast().allSatisfy({ $0 == 0 }) {
                 return .local
             }
-            if b[0] & 0xE0 == 0x20, !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) { return .publicIPv6 }
+            if b[0] & 0xE0 == 0x20,
+               !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8),
+               !(b[0] == 0x20 && b[1] == 0x01 && b[2] < 2),
+               !(b[0] == 0x20 && b[1] == 0x02),
+               !(b[0] == 0x3F && b[1] == 0xFF && b[2] & 0xF0 == 0) {
+                return .publicIPv6
+            }
         }
         return .unknown
+    }
+
+    var normalizedAddressKey: String {
+        if let ipv6 = IPv6Address(address) {
+            let b = Array(ipv6.rawValue)
+            if Array(b.prefix(12)) == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255] {
+                return b.suffix(4).map(String.init).joined(separator: ".")
+            }
+        }
+        return IPAddressKey.normalized(address) ?? address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    func sharesIPv6Prefix64(with ip: String) -> Bool {
+        guard scope == .publicIPv6,
+              let a = IPv6Address(address),
+              let b = IPv6Address(ip) else { return false }
+        let bBytes = Array(b.rawValue)
+        guard Array(bBytes.prefix(12)) != [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255] else { return false }
+        return a.rawValue.prefix(8) == b.rawValue.prefix(8)
     }
 
     func matches(_ ip: String) -> Bool {
@@ -94,19 +119,117 @@ struct WebRTCReport: Equatable, Sendable {
     var candidates: [ICECandidate] = []
     var outcome: Outcome = .complete
 
-    enum Assessment: Equatable { case differentPath, matchesObservedExit, inconclusive }
+    enum Assessment: Equatable, Sendable {
+        case differentPath
+        case sameRegionDifferentIP
+        case matchesObservedExit
+        case inconclusive
+    }
 
-    func assessment(httpAddresses: IPAddressSet) -> Assessment {
-        guard outcome == .complete else { return .inconclusive }
-        let publicCandidates = candidates.filter { $0.scope == .publicIPv4 || $0.scope == .publicIPv6 }
-        guard !publicCandidates.isEmpty else { return .inconclusive }
-        var allComparable = true
-        for candidate in publicCandidates {
-            let reference = candidate.scope == .publicIPv4 ? httpAddresses.ipv4 : httpAddresses.ipv6
-            guard let reference else { allComparable = false; continue }
-            if !candidate.matches(reference) { return .differentPath }
+    enum CandidateMatch: Equatable, Sendable {
+        case exactMatch
+        case sameRegionDifferentIP
+        case differentPath
+        case uncomparable
+    }
+
+    struct EvaluatedCandidate: Identifiable, Equatable, Sendable {
+        let candidate: ICECandidate
+        let countryCode: String?
+        let match: CandidateMatch
+        var id: String { candidate.id }
+    }
+
+    var localOrMDNSCandidateCount: Int {
+        candidates.filter { $0.scope == .local || $0.scope == .mdns }.count
+    }
+
+    func evaluatedPublicCandidates(
+        httpAddresses: IPAddressSet,
+        httpCountryCode: String? = nil,
+        countryLookup: (any CountryLookingUp)? = nil
+    ) -> [EvaluatedCandidate] {
+        var deduplicated: [ICECandidate] = []
+        var keyIndices: [String: Int] = [:]
+        for candidate in candidates where candidate.scope == .publicIPv4 || candidate.scope == .publicIPv6 {
+            let key = candidate.normalizedAddressKey
+            if let existingIndex = keyIndices[key] {
+                if deduplicated[existingIndex].kind != "srflx", candidate.kind == "srflx" {
+                    deduplicated[existingIndex] = candidate
+                }
+            } else {
+                keyIndices[key] = deduplicated.count
+                deduplicated.append(candidate)
+            }
         }
-        return allComparable ? .matchesObservedExit : .inconclusive
+
+        let ordered = deduplicated.filter { $0.scope == .publicIPv4 }
+            + deduplicated.filter { $0.scope == .publicIPv6 }
+
+        return ordered.map { candidate in
+            let candidateCountry = (
+                countryLookup?.countryCode(for: candidate.normalizedAddressKey)
+                    ?? countryLookup?.countryCode(for: candidate.address)
+            ).flatMap(Self.normalizedCountryCode)
+            let reference = candidate.scope == .publicIPv4 ? httpAddresses.ipv4 : httpAddresses.ipv6
+            let match: CandidateMatch
+            if let reference {
+                if candidate.matches(reference) {
+                    match = .exactMatch
+                } else if candidate.sharesIPv6Prefix64(with: reference) {
+                    match = .sameRegionDifferentIP
+                } else {
+                    let isPrimaryFamily = candidate.scope == .publicIPv4 || httpAddresses.ipv4 == nil
+                    let referenceCountry = countryLookup?.countryCode(for: reference)
+                        .flatMap(Self.normalizedCountryCode)
+                        ?? (isPrimaryFamily ? Self.normalizedCountryCode(httpCountryCode) : nil)
+                    if let candidateCountry, let referenceCountry, candidateCountry == referenceCountry {
+                        match = .sameRegionDifferentIP
+                    } else {
+                        match = .differentPath
+                    }
+                }
+            } else {
+                match = .uncomparable
+            }
+            return EvaluatedCandidate(candidate: candidate, countryCode: candidateCountry, match: match)
+        }
+    }
+
+    func assessment(
+        httpAddresses: IPAddressSet,
+        httpCountryCode: String? = nil,
+        countryLookup: (any CountryLookingUp)? = nil
+    ) -> Assessment {
+        guard outcome == .complete else { return .inconclusive }
+        let evaluated = evaluatedPublicCandidates(
+            httpAddresses: httpAddresses,
+            httpCountryCode: httpCountryCode,
+            countryLookup: countryLookup
+        )
+        guard !evaluated.isEmpty else { return .inconclusive }
+        var sawSameRegionDifferentIP = false
+        var allComparable = true
+        for item in evaluated {
+            switch item.match {
+            case .differentPath:
+                return .differentPath
+            case .sameRegionDifferentIP:
+                sawSameRegionDifferentIP = true
+            case .uncomparable:
+                allComparable = false
+            case .exactMatch:
+                break
+            }
+        }
+        guard allComparable else { return .inconclusive }
+        return sawSameRegionDifferentIP ? .sameRegionDifferentIP : .matchesObservedExit
+    }
+
+    private static func normalizedCountryCode(_ code: String?) -> String? {
+        guard let trimmed = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 }
 

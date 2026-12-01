@@ -127,6 +127,115 @@ final class WebRTCAssessmentTests: XCTestCase {
             XCTAssertEqual(WebRTCReport(candidates: [candidate("8.8.8.8")], outcome: outcome).assessment(httpAddresses: reference), .inconclusive)
         }
     }
+
+    func testIPv6SpecialUseAndFakeIPRangesAreInconclusive() {
+        for address in ["2001:2::10", "2001:2::1", "2001:0::1", "2002:c000:0201::1", "3fff::1", "::ffff:198.18.0.17"] {
+            XCTAssertEqual(candidate(address).scope, .unknown, address)
+            XCTAssertEqual(WebRTCReport(candidates: [candidate(address)]).assessment(httpAddresses: reference), .inconclusive, address)
+        }
+        XCTAssertEqual(candidate("2001:200::1").scope, .publicIPv6)
+        XCTAssertEqual(candidate("2406:da14:c77:8e01::1").scope, .publicIPv6)
+    }
+
+    func testSameRegionMultiExitIPv4ReturnsSameRegionDifferentIP() {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP"
+        ])
+        let report = WebRTCReport(candidates: [candidate("54.178.209.183")])
+        let assessment = report.assessment(
+            httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil),
+            httpCountryCode: "JP",
+            countryLookup: lookup
+        )
+        XCTAssertEqual(assessment, .sameRegionDifferentIP)
+    }
+
+    func testDifferentRegionIPv4StillReturnsDifferentPath() {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "180.173.166.20": "CN"
+        ])
+        let report = WebRTCReport(candidates: [candidate("180.173.166.20")])
+        let assessment = report.assessment(
+            httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil),
+            httpCountryCode: "JP",
+            countryLookup: lookup
+        )
+        XCTAssertEqual(assessment, .differentPath)
+    }
+
+    func testMixedSameRegionAndDifferentRegionCandidatesReportDifferentPath() {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP",
+            "180.173.166.20": "CN"
+        ])
+        let report = WebRTCReport(candidates: [
+            candidate("54.178.209.183"),
+            candidate("180.173.166.20")
+        ])
+        let assessment = report.assessment(
+            httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil),
+            httpCountryCode: "JP",
+            countryLookup: lookup
+        )
+        XCTAssertEqual(assessment, .differentPath)
+    }
+
+    func testSameIPv6Prefix64ReturnsSameRegionDifferentIP() {
+        let samePrefix = WebRTCReport(candidates: [candidate("2406:da14:c77:8e01:9327:bfcc:9fdd:3ab8")])
+        let http = IPAddressSet(ipv4: nil, ipv6: "2406:da14:c77:8e01:be76:99c1:752f:bd0b")
+        XCTAssertEqual(samePrefix.assessment(httpAddresses: http), .sameRegionDifferentIP)
+
+        let differentPrefix = WebRTCReport(candidates: [candidate("240e:1234:5678:9abc::1")])
+        XCTAssertEqual(differentPrefix.assessment(httpAddresses: http), .differentPath)
+    }
+
+    func testSameRegionWithMissingOtherFamilyRemainsInconclusive() {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP",
+            "2406:da14:c77:8e01::1": "JP"
+        ])
+        let report = WebRTCReport(candidates: [
+            candidate("54.178.209.183"),
+            candidate("2406:da14:c77:8e01::1")
+        ])
+        let assessment = report.assessment(
+            httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil),
+            httpCountryCode: "JP",
+            countryLookup: lookup
+        )
+        XCTAssertEqual(assessment, .inconclusive)
+    }
+
+    func testEvaluatedPublicCandidatesDeduplicatesAndPrefersSrflx() {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP",
+            "2406:da14:c77:8e01::1": "JP"
+        ])
+        let report = WebRTCReport(candidates: [
+            ICECandidate(address: "192.168.1.10", kind: "host", transport: "udp"),
+            ICECandidate(address: "2406:da14:c77:8e01::1", kind: "srflx", transport: "udp"),
+            ICECandidate(address: "54.178.209.183", kind: "host", transport: "udp"),
+            ICECandidate(address: "::ffff:54.178.209.183", kind: "srflx", transport: "udp")
+        ])
+        let evaluated = report.evaluatedPublicCandidates(
+            httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil),
+            httpCountryCode: "JP",
+            countryLookup: lookup
+        )
+        XCTAssertEqual(report.localOrMDNSCandidateCount, 1)
+        XCTAssertEqual(evaluated.count, 2)
+        XCTAssertEqual(evaluated[0].candidate.address, "::ffff:54.178.209.183")
+        XCTAssertEqual(evaluated[0].candidate.kind, "srflx")
+        XCTAssertEqual(evaluated[0].countryCode, "JP")
+        XCTAssertEqual(evaluated[0].match, .sameRegionDifferentIP)
+        XCTAssertEqual(evaluated[1].candidate.address, "2406:da14:c77:8e01::1")
+        XCTAssertEqual(evaluated[1].match, .uncomparable)
+    }
 }
 
 @MainActor
@@ -238,6 +347,36 @@ final class NetworkTestViewModelTests: XCTestCase {
         let report = await task.value
         XCTAssertEqual(report.outcome, .cancelled)
     }
+
+    func testViewModelExposesWebRTCAssessmentUsingCountryLookup() async {
+        let lookup = MockCountryLookup(mapping: [
+            "35.78.105.111": "JP",
+            "54.178.209.183": "JP"
+        ])
+        let rtc = StaticRTCProbe(report: WebRTCReport(candidates: [
+            ICECandidate(address: "54.178.209.183", kind: "srflx", transport: "udp")
+        ]))
+        let model = NetworkTestViewModel(probe: RecordingLatencyProbe(), rtc: rtc, countryLookup: lookup)
+        await model.start(httpAddresses: IPAddressSet(ipv4: "35.78.105.111", ipv6: nil), httpCountryCode: "JP").value
+        XCTAssertEqual(model.webRTCAssessment, .sameRegionDifferentIP)
+        XCTAssertEqual(model.evaluatedWebRTCCandidates.map(\.countryCode), ["JP"])
+        XCTAssertEqual(model.httpCountryCode(for: "35.78.105.111", isPrimary: true), "JP")
+    }
+}
+
+private struct MockCountryLookup: CountryLookingUp {
+    let mapping: [String: String]
+    func countryCode(for ipAddress: String) -> String? {
+        mapping[ipAddress]
+    }
+}
+
+@MainActor
+private final class StaticRTCProbe: WebRTCProbing {
+    let report: WebRTCReport
+    init(report: WebRTCReport) { self.report = report }
+    func collect() async -> WebRTCReport { report }
+    func cancel() {}
 }
 
 private actor RecordingLatencyProbe: NetworkTestProbing {

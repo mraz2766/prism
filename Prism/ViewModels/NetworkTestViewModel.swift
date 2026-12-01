@@ -15,9 +15,11 @@ final class NetworkTestViewModel {
     private(set) var startedAt: Date?
     private(set) var finishedAt: Date?
     private(set) var httpAddresses = IPAddressSet(ipv4: nil, ipv6: nil)
+    private(set) var httpCountryCode: String?
     var selectedTargetID = "google"
     @ObservationIgnored private let probe: any NetworkTestProbing
     @ObservationIgnored private let rtc: any WebRTCProbing
+    @ObservationIgnored private let countryLookup: any CountryLookingUp
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var observedAddresses = IPAddressSet(ipv4: nil, ipv6: nil)
@@ -29,17 +31,56 @@ final class NetworkTestViewModel {
     var progress: Double { Double(completedSamples) / Double(totalSamples) }
     var selectedResult: NetworkTestResult { results.first { $0.id == selectedTargetID } ?? results[0] }
 
-    init(probe: any NetworkTestProbing = NetworkTestService(), rtc: any WebRTCProbing = WebRTCProbe()) {
+    var webRTCAssessment: WebRTCReport.Assessment? {
+        webRTC?.assessment(
+            httpAddresses: httpAddresses,
+            httpCountryCode: httpCountryCode,
+            countryLookup: countryLookup
+        )
+    }
+
+    var evaluatedWebRTCCandidates: [WebRTCReport.EvaluatedCandidate] {
+        webRTC?.evaluatedPublicCandidates(
+            httpAddresses: httpAddresses,
+            httpCountryCode: httpCountryCode,
+            countryLookup: countryLookup
+        ) ?? []
+    }
+
+    func httpCountryCode(for ipAddress: String, isPrimary: Bool) -> String? {
+        if let code = countryLookup.countryCode(for: ipAddress)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased(),
+           !code.isEmpty {
+            return code
+        }
+        guard isPrimary,
+              let fallback = httpCountryCode?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased(),
+              !fallback.isEmpty else {
+            return nil
+        }
+        return fallback
+    }
+
+    init(
+        probe: any NetworkTestProbing = NetworkTestService(),
+        rtc: any WebRTCProbing = WebRTCProbe(),
+        countryLookup: any CountryLookingUp = OfflineCountryLookup()
+    ) {
         self.probe = probe
         self.rtc = rtc
+        self.countryLookup = countryLookup
     }
 
     @discardableResult
-    func start(httpAddresses: IPAddressSet) -> Task<Void, Never> {
+    func start(httpAddresses: IPAddressSet, httpCountryCode: String? = nil) -> Task<Void, Never> {
         stop()
         let id = UUID()
         generation = id
         self.httpAddresses = httpAddresses
+        self.httpCountryCode = httpCountryCode
         observedAddresses = httpAddresses
         results = NetworkTestTarget.defaults.map { .init(target: $0) }
         webRTC = nil
