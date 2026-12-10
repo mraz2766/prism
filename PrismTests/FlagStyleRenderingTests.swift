@@ -28,7 +28,7 @@ final class FlagStyleRenderingTests: XCTestCase {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
             for code in ["JP", "US", "CN", "BR"] {
                 for style in [CountryFlagStyle.code, .codeStamp] {
-                    let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
+                    let image = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(
                         for: code, style: style, appearance: appearance
                     ))
                     XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
@@ -73,7 +73,7 @@ final class FlagStyleRenderingTests: XCTestCase {
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = try XCTUnwrap(NSAppearance(named: appearanceName))
             for code in ["JP", "CN", "US"] {
-                let source = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
+                let source = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(
                     for: code, style: .cartoon, appearance: appearance
                 ))
                 let image = MenuBarIconLayout.alignedImage(source)
@@ -166,7 +166,7 @@ final class FlagStyleRenderingTests: XCTestCase {
     }
 
     func testFoldedStickerPrintsOnPaperWithAFoldedCorner() throws {
-        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .foldedSticker))
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .foldedSticker))
         XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
         let bitmap = try XCTUnwrap(Self.bitmap(of: image))
         // 旗面中心是印上去的红圆。
@@ -180,12 +180,12 @@ final class FlagStyleRenderingTests: XCTestCase {
         // 右下角被折起：最角落的位置没有纸。
         XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 46, y: 31)).alphaComponent, 0.3)
         // 相同国家两次绘制完全一致，纸纹不会在菜单栏刷新时闪烁。
-        let again = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .foldedSticker))
+        let again = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .foldedSticker))
         XCTAssertEqual(Self.bitmap(of: again)?.tiffRepresentation, bitmap.tiffRepresentation)
     }
 
     func testFilmFrameDrawsSprocketHolesAndFlagWindow() throws {
-        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .filmFrame))
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .filmFrame))
         XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
         XCTAssertFalse(image.isTemplate)
         let bitmap = try XCTUnwrap(Self.bitmap(of: image))
@@ -202,7 +202,7 @@ final class FlagStyleRenderingTests: XCTestCase {
     }
 
     func testBoardingTagDrawsSingleLayerFlagWithSideNotches() throws {
-        let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .boardingTag))
+        let image = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .boardingTag))
         XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
         XCTAssertFalse(image.isTemplate)
         let bitmap = try XCTUnwrap(Self.bitmap(of: image))
@@ -220,7 +220,7 @@ final class FlagStyleRenderingTests: XCTestCase {
 
     func testCartoonFlagRendersUprightWithoutTilt() throws {
         let appearance = try XCTUnwrap(NSAppearance(named: .aqua))
-        let source = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(
+        let source = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(
             for: "JP", style: .cartoon, appearance: appearance
         ))
         let image = MenuBarIconLayout.alignedImage(source)
@@ -254,7 +254,7 @@ final class FlagStyleRenderingTests: XCTestCase {
 
         // 同一个动态 NSImage 实例在浅色与深色绘制外观下应实时改变印章墨色。
         let stamp = MenuBarIconLayout.alignedImage(
-            try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .codeStamp, appearance: nil))
+            try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .codeStamp, appearance: nil))
         )
         let lightStamp = try XCTUnwrap(render(stamp, under: lightAppearance))
         let darkStamp = try XCTUnwrap(render(stamp, under: darkAppearance))
@@ -285,7 +285,7 @@ final class FlagStyleRenderingTests: XCTestCase {
 
         // 同一个卡通国旗动态 NSImage 实例在浅色与深色绘制外观下应实时改变旗杆颜色。
         let cartoon = MenuBarIconLayout.alignedImage(
-            try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .cartoon, appearance: nil))
+            try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: .cartoon, appearance: nil))
         )
         let lightCartoon = try XCTUnwrap(render(cartoon, under: lightAppearance))
         let darkCartoon = try XCTUnwrap(render(cartoon, under: darkAppearance))
@@ -359,7 +359,7 @@ final class FlagStyleRenderingTests: XCTestCase {
         let materials: [CountryFlagStyle] = [.liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil]
         XCTAssertEqual(CountryFlagStyleFamily.materials.styles, materials)
         for style in materials {
-            let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: style), "\(style)")
+            let image = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: style), "\(style)")
             XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
             XCTAssertFalse(image.isTemplate)
             let bitmap = try XCTUnwrap(Self.bitmap(of: image))
@@ -378,6 +378,48 @@ final class FlagStyleRenderingTests: XCTestCase {
             XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 0.2, "\(style)")
             XCTAssertGreaterThan(Self.opaqueCoverage(of: image), 0.5, "\(style)")
         }
+    }
+
+    func testOversizedStylesAreCompactedWhileReferenceStylesKeepTheirSize() throws {
+        let compact: [CountryFlagStyle] = [
+            .cartoon, .foldedSticker, .filmFrame, .boardingTag,
+            .liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil,
+            .code, .codeStamp
+        ]
+        for style in CountryFlagStyle.allCases {
+            let native = try XCTUnwrap(MenuBarFlagImageFactory.nativeImage(for: "JP", style: style), "\(style)")
+            let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: style), "\(style)")
+            XCTAssertEqual(image.size.height, 18, "\(style)")
+            if compact.contains(style) {
+                XCTAssertEqual(style.compactScale, 0.82, "\(style)")
+                XCTAssertLessThan(image.size.width, native.size.width, "\(style)")
+                XCTAssertLessThan(Self.opaqueBounds(of: image).height, Self.opaqueBounds(of: native).height, "\(style)")
+            } else {
+                XCTAssertEqual(style.compactScale, 1, "\(style)")
+                XCTAssertEqual(image.size, native.size, "\(style)")
+            }
+        }
+    }
+
+    func testCompactedStampStillFollowsDrawingAppearance() throws {
+        let stamp = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .codeStamp, appearance: nil))
+        func inkPixels(under name: NSAppearance.Name, light: Bool) throws -> Int {
+            var bitmap: NSBitmapImageRep?
+            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                bitmap = Self.bitmap(of: stamp)
+            }
+            let rep = try XCTUnwrap(bitmap)
+            var count = 0
+            for y in 0..<rep.pixelsHigh {
+                for x in 0..<rep.pixelsWide {
+                    guard let p = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), p.alphaComponent > 0.8 else { continue }
+                    if light ? p.redComponent > 0.8 : p.redComponent < 0.25 { count += 1 }
+                }
+            }
+            return count
+        }
+        XCTAssertGreaterThan(try inkPixels(under: .aqua, light: false), 20)
+        XCTAssertGreaterThan(try inkPixels(under: .darkAqua, light: true), 20)
     }
 
     func testMaterialBitmapsAreCachedPerPixelSize() {
@@ -456,7 +498,8 @@ final class FlagStyleRenderingTests: XCTestCase {
                 )
                 renderer.scale = 2
                 let image = try XCTUnwrap(renderer.nsImage, "\(style) \(code)")
-                XCTAssertGreaterThan(Self.opaqueCoverage(of: image), 0.08, "\(style) \(code) is blank")
+                // 缩小样式按 compactScale² 减少覆盖面积，阈值取 0.05 仍足以识别空白图。
+                XCTAssertGreaterThan(Self.opaqueCoverage(of: image), 0.05, "\(style) \(code) is blank")
             }
         }
     }
@@ -493,6 +536,20 @@ final class FlagStyleRenderingTests: XCTestCase {
         image.draw(in: NSRect(x: 0, y: 0, width: pixelsWide, height: pixelsHigh))
         NSGraphicsContext.restoreGraphicsState()
         return bitmap
+    }
+
+    /// 不透明像素的包围框（2x 像素）。
+    private static func opaqueBounds(of image: NSImage) -> CGRect {
+        guard let bitmap = bitmap(of: image) else { return .zero }
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= 0 else { return .zero }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 
     private static func opaqueCoverage(of image: NSImage) -> CGFloat {

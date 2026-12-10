@@ -178,6 +178,19 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// 视觉占位偏大的样式统一缩小，与圆角、方形、像素、黑胶、显像管、拍立得、双联胶囊的观感对齐。
+    /// 菜单栏与界面内的预览使用同一比例。
+    var compactScale: CGFloat {
+        switch self {
+        case .cartoon, .foldedSticker, .filmFrame, .boardingTag,
+             .liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil,
+             .code, .codeStamp:
+            0.82
+        case .gradient, .square, .pixel, .vinylRecord, .retroTV, .polaroid, .capsule:
+            1
+        }
+    }
+
     /// 设置页的风格分组。
     var family: CountryFlagStyleFamily {
         switch self {

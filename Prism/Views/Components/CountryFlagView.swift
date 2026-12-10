@@ -44,6 +44,8 @@ struct CountryFlagView: View {
     var diameter: CGFloat = 34
     var containerSize = CGSize(width: 48, height: 48)
     var usesMenuBarCartoonLayout = false
+    /// 为 false 时按传入的 diameter 原样绘制；默认按样式的 `compactScale` 缩小，与菜单栏观感一致。
+    var appliesCompactScale = true
 
     /// 在菜单栏有限的高度内放大旗面，并保留端正旗面与高对比旗杆。
     static func menuBarCartoon(for countryCode: String) -> CountryFlagView {
@@ -57,6 +59,20 @@ struct CountryFlagView: View {
     }
 
     var body: some View {
+        if appliesCompactScale, !usesMenuBarCartoonLayout, style.compactScale < 1 {
+            CountryFlagView(
+                countryCode: countryCode,
+                style: style,
+                diameter: diameter * style.compactScale,
+                containerSize: containerSize,
+                appliesCompactScale: false
+            )
+        } else {
+            flagContent
+        }
+    }
+
+    private var flagContent: some View {
         Group {
             switch style {
             case .cartoon:

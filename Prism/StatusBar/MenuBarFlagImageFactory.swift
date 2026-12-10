@@ -30,6 +30,16 @@ enum MenuBarFlagImageFactory {
         style: CountryFlagStyle,
         appearance: NSAppearance? = nil
     ) -> NSImage? {
+        guard let image = nativeImage(for: countryCode, style: style, appearance: appearance) else { return nil }
+        return compacted(image, scale: style.compactScale)
+    }
+
+    /// 各样式按原始设计尺寸绘制的图像，尚未应用 `compactScale`。
+    static func nativeImage(
+        for countryCode: String,
+        style: CountryFlagStyle,
+        appearance: NSAppearance? = nil
+    ) -> NSImage? {
         switch style {
         case .cartoon:
             // 与设置预览共用放大的卡通布局，保留旗杆和手绘倾斜。
@@ -78,6 +88,33 @@ enum MenuBarFlagImageFactory {
                 for: countryCode, style: style == .code ? .colorBand : .stamp, appearance: appearance
             )
         }
+    }
+
+    /// 等比缩小图案并收窄画布，高度保持 18pt 以便与菜单栏文字对齐；绘制回调按实际分辨率重绘，缩小后依然清晰。
+    private static func compacted(_ source: NSImage, scale: CGFloat) -> NSImage {
+        guard scale < 1 else { return source }
+        let size = NSSize(
+            width: (source.size.width * scale * 2).rounded() / 2,
+            height: source.size.height
+        )
+        let drawn = NSSize(width: source.size.width * scale, height: source.size.height * scale)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSGraphicsContext.current?.imageInterpolation = .high
+            source.draw(
+                in: NSRect(
+                    x: (size.width - drawn.width) / 2,
+                    y: (size.height - drawn.height) / 2,
+                    width: drawn.width,
+                    height: drawn.height
+                ),
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1
+            )
+            return true
+        }
+        image.isTemplate = source.isTemplate
+        return image
     }
 
     private static func renderCartoon(for countryCode: String, colorScheme: ColorScheme) -> NSImage? {
