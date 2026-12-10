@@ -301,7 +301,7 @@ final class FlagStyleRenderingTests: XCTestCase {
     }
 
     func testVinylRecordAndRetroTVDrawDistinctSilhouettes() throws {
-        XCTAssertEqual(CountryFlagStyle.allCases.count, 13)
+        XCTAssertEqual(CountryFlagStyle.allCases.count, 18)
 
         let vinyl = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: .vinylRecord))
         XCTAssertEqual(vinyl.size, NSSize(width: 26, height: 18))
@@ -355,6 +355,55 @@ final class FlagStyleRenderingTests: XCTestCase {
         XCTAssertGreaterThan(codePixels, 8, "Polaroid chin lost readable country code")
     }
 
+    func testMaterialStylesRenderFlagColorsAtMenuBarSize() throws {
+        let materials: [CountryFlagStyle] = [.liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil]
+        XCTAssertEqual(CountryFlagStyleFamily.materials.styles, materials)
+        for style in materials {
+            let image = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "JP", style: style), "\(style)")
+            XCTAssertEqual(image.size, NSSize(width: 24, height: 18))
+            XCTAssertFalse(image.isTemplate)
+            let bitmap = try XCTUnwrap(Self.bitmap(of: image))
+            // 日本红日位于旗面中心偏上（亚克力正面略上抬）。
+            var redPixels = 0
+            for y in 10..<22 {
+                for x in 18..<30 {
+                    let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+                    if pixel.alphaComponent > 0.9, pixel.redComponent > 0.55, pixel.greenComponent < 0.4 {
+                        redPixels += 1
+                    }
+                }
+            }
+            XCTAssertGreaterThan(redPixels, 12, "\(style) lost the red disc")
+            // 四角留给投影与圆角，保持透明。
+            XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 0.2, "\(style)")
+            XCTAssertGreaterThan(Self.opaqueCoverage(of: image), 0.5, "\(style)")
+        }
+    }
+
+    func testMaterialBitmapsAreCachedPerPixelSize() {
+        var renders = 0
+        let cache = CountryFlagMaterialCache()
+        for _ in 0..<3 {
+            _ = cache.image(material: .risograph, code: "US", pixelWidth: 48, pixelHeight: 36) {
+                renders += 1
+                return CountryFlagMaterialRenderer.render(.risograph, flag: nil, seed: "US", pixelWidth: 48, pixelHeight: 36)
+            }
+        }
+        XCTAssertEqual(renders, 1)
+        let image = CountryFlagMaterialRenderer.render(.cloisonneEnamel, flag: nil, seed: "ZZ", pixelWidth: 52, pixelHeight: 39)
+        XCTAssertEqual(image?.width, 52)
+        XCTAssertEqual(image?.height, 39)
+    }
+
+    func testEveryStyleBelongsToExactlyOneFamily() {
+        let grouped = CountryFlagStyleFamily.allCases.flatMap(\.styles)
+        XCTAssertEqual(grouped.count, CountryFlagStyle.allCases.count)
+        XCTAssertEqual(Set(grouped), Set(CountryFlagStyle.allCases))
+        for style in CountryFlagStyle.allCases {
+            XCTAssertFalse(style.summary.isEmpty, "\(style)")
+        }
+    }
+
     func testRemovedStylesMigrateToTheDefaultFlag() throws {
         for legacy in ["waved", "postage", "emoji", "orb", "foldingFan"] {
             let suite = "prism.tests.flag-migration.\(UUID().uuidString)"
@@ -389,7 +438,8 @@ final class FlagStyleRenderingTests: XCTestCase {
         }
         for style in [
             CountryFlagStyle.capsule, .pixel, .foldedSticker, .filmFrame,
-            .boardingTag, .vinylRecord, .retroTV, .polaroid
+            .boardingTag, .vinylRecord, .retroTV, .polaroid,
+            .liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil
         ] {
             XCTAssertNil(MenuBarFlagImageFactory.flagImage(for: "invalid", style: style))
             let fallback = try XCTUnwrap(MenuBarFlagImageFactory.flagImage(for: "ZZ", style: style))

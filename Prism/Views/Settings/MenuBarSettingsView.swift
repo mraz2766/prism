@@ -40,11 +40,10 @@ struct MenuBarSettingsView: View {
                             : nil,
                         footer: String(localized: "Flag style also applies to the popover, details, and history. Each style uses a compact menu bar rendering.")
                     ) {
-                        FlagStyleGrid(
+                        FlagStyleBrowser(
                             selection: $settings.countryFlagStyle,
                             sampleCountryCode: sampleCountryCode
                         )
-                        .padding(10)
                     }
                 }
                 .padding(.horizontal, 22)
@@ -560,81 +559,207 @@ private struct MenuBarMockup: View {
     }
 }
 
-// MARK: - 国旗风格分组浏览
+// MARK: - 国旗风格浏览
 
-private struct FlagStyleSection: Identifiable {
-    let id: String
-    let title: String
-    let columns: Int
-    let styles: [CountryFlagStyle]
-}
-
-/// 三组满行网格：经典旗面（4×1）、创意器物（3×2）、代码徽章（3×1），选中框跨组平滑移动。
-private struct FlagStyleGrid: View {
+/// 上方展示当前风格的大图、简介与菜单栏实际尺寸；下方按分组标签切换，避免 18 种风格挤在一屏。
+private struct FlagStyleBrowser: View {
     @Binding var selection: CountryFlagStyle
     let sampleCountryCode: String
+    @State private var browsingFamily: CountryFlagStyleFamily?
+    @State private var bounce = 0
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var bounce = 0
 
-    private var sections: [FlagStyleSection] {
-        [
-            FlagStyleSection(
-                id: "classic",
-                title: String(localized: "Classic flags"),
-                columns: 4,
-                styles: [.cartoon, .gradient, .square, .pixel]
-            ),
-            FlagStyleSection(
-                id: "objects",
-                title: String(localized: "Crafted objects"),
-                columns: 3,
-                styles: [.foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid]
-            ),
-            FlagStyleSection(
-                id: "badges",
-                title: String(localized: "Code badges"),
-                columns: 3,
-                styles: [.capsule, .code, .codeStamp]
-            )
-        ]
-    }
+    private var family: CountryFlagStyleFamily { browsingFamily ?? selection.family }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(sections) { section in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(section.title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 2)
+        VStack(spacing: 0) {
+            SelectedFlagStyleHero(style: selection, sampleCountryCode: sampleCountryCode)
+                .padding(12)
 
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: section.columns),
-                        spacing: 8
+            SettingsDivider()
+
+            FlagStyleFamilyTabs(
+                selection: family,
+                activeFamily: selection.family,
+                namespace: namespace
+            ) { next in
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.18)) {
+                    browsingFamily = next
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
+
+            let styles = family.styles
+            LazyVGrid(
+                columns: Array(
+                    repeating: GridItem(.flexible(), spacing: 8),
+                    count: styles.count <= 5 ? styles.count : 3
+                ),
+                spacing: 8
+            ) {
+                ForEach(styles) { style in
+                    FlagStyleTile(
+                        style: style,
+                        sampleCountryCode: sampleCountryCode,
+                        isSelected: selection == style,
+                        namespace: namespace,
+                        bounce: bounce
                     ) {
-                        ForEach(section.styles) { style in
-                            FlagStyleTile(
-                                style: style,
-                                sampleCountryCode: sampleCountryCode,
-                                isSelected: selection == style,
-                                namespace: namespace,
-                                bounce: bounce
-                            ) {
-                                guard selection != style else { return }
-                                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.25)) {
-                                    selection = style
-                                }
-                                bounce += 1
-                            }
+                        guard selection != style else { return }
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.25)) {
+                            selection = style
                         }
+                        bounce += 1
                     }
                 }
             }
+            .id(family)
+            .transition(.opacity)
+            .padding(10)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Country flag style"))
         .accessibilityIdentifier("settings.menuBar.flagStyle")
+    }
+}
+
+/// 当前风格的大幅预览、名称、简介，以及浅色/深色菜单栏中的实际尺寸。
+private struct SelectedFlagStyleHero: View {
+    let style: CountryFlagStyle
+    let sampleCountryCode: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            CountryFlagView(
+                countryCode: sampleCountryCode,
+                style: style,
+                diameter: 76,
+                containerSize: CGSize(width: 100, height: 74)
+            )
+            .frame(width: 116, height: 84)
+            .background(
+                Color.primary.opacity(0.04),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .id("hero/\(style.rawValue)/\(sampleCountryCode)")
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(style.family.label)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(style.label)
+                    .font(.title3.weight(.semibold))
+                Text(style.summary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id("hero-text/\(style.rawValue)")
+            .transition(.opacity)
+
+            VStack(alignment: .center, spacing: 5) {
+                Text(String(localized: "Actual size"))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                MenuBarSizeSample(style: style, countryCode: sampleCountryCode, dark: false)
+                MenuBarSizeSample(style: style, countryCode: sampleCountryCode, dark: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Actual size"))
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: style)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 用真实菜单栏绘制，分别放在浅色与深色菜单栏底色上。
+private struct MenuBarSizeSample: View {
+    let style: CountryFlagStyle
+    let countryCode: String
+    let dark: Bool
+
+    var body: some View {
+        Group {
+            if let image = MenuBarFlagImageFactory.flagImage(
+                for: countryCode,
+                style: style,
+                appearance: NSAppearance(named: dark ? .darkAqua : .aqua)
+            ) {
+                Image(nsImage: image)
+                    .interpolation(style == .pixel ? .none : .high)
+            }
+        }
+        .frame(width: 52, height: 24)
+        .background(
+            dark ? Color(white: 0.16) : Color(white: 0.93),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .environment(\.colorScheme, dark ? .dark : .light)
+    }
+}
+
+private struct FlagStyleFamilyTabs: View {
+    let selection: CountryFlagStyleFamily
+    let activeFamily: CountryFlagStyleFamily
+    let namespace: Namespace.ID
+    let select: (CountryFlagStyleFamily) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(CountryFlagStyleFamily.allCases) { family in
+                let isSelected = family == selection
+                Button {
+                    select(family)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: family.systemImage)
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(family.label)
+                            .font(.callout.weight(isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Text("\(family.styles.count)")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(.tertiary)
+                        if family == activeFamily {
+                            Circle()
+                                .fill(.tint)
+                                .frame(width: 5, height: 5)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 6)
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        if isSelected {
+                            shape
+                                .fill(Color.primary.opacity(0.08))
+                                .matchedGeometryEffect(id: "flag-style-family", in: namespace)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(family.label)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("settings.menuBar.flagFamily.\(family.rawValue)")
+            }
+        }
+        .padding(3)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -650,12 +775,12 @@ private struct FlagStyleTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 CountryFlagView(
                     countryCode: sampleCountryCode,
                     style: style,
-                    diameter: 26,
-                    containerSize: CGSize(width: 40, height: 30)
+                    diameter: 38,
+                    containerSize: CGSize(width: 56, height: 42)
                 )
                 .keyframeAnimator(initialValue: 1.0, trigger: bounce) { content, scale in
                     content.scaleEffect(isSelected ? scale : 1)
@@ -663,28 +788,43 @@ private struct FlagStyleTile: View {
                     if reduceMotion {
                         LinearKeyframe(1.0, duration: 0.01)
                     } else {
-                        SpringKeyframe(1.18, duration: 0.14)
+                        SpringKeyframe(1.14, duration: 0.14)
                         SpringKeyframe(1.0, duration: 0.32, spring: .bouncy)
                     }
                 }
                 .offset(y: isHovered && !reduceMotion ? -1.5 : 0)
+                .frame(height: 46)
+
                 Text(style.label)
-                    .font(.caption)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .padding(.horizontal, 4)
             .background {
-                let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                 if isSelected {
                     shape
                         .fill(.tint.opacity(0.1))
                         .overlay(shape.strokeBorder(.tint, lineWidth: 1.5))
                         .matchedGeometryEffect(id: "flag-style-selection", in: namespace)
                 } else {
-                    shape.fill(Color.primary.opacity(isHovered ? 0.06 : 0.03))
+                    shape
+                        .fill(Color.primary.opacity(isHovered ? 0.06 : 0.03))
+                        .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.1 : 0), lineWidth: 0.5))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.tint)
+                        .padding(5)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
             .contentShape(Rectangle())
@@ -693,8 +833,9 @@ private struct FlagStyleTile: View {
         .onHover { hovering in
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { isHovered = hovering }
         }
-        .help(style.label)
+        .help(style.summary)
         .accessibilityLabel(style.label)
+        .accessibilityHint(style.summary)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("settings.menuBar.flagStyle.\(style.rawValue)")
     }

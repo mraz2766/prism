@@ -65,7 +65,8 @@ struct CountryFlagView: View {
                 gradientFlag
             case .square:
                 squareFlag
-            case .pixel, .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid:
+            case .pixel, .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid,
+                 .liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil:
                 if let artworkStyle = style.artworkStyle {
                     CountryFlagArtworkView(countryCode: countryCode, style: artworkStyle, width: diameter)
                 }

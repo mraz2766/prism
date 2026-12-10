@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 用代码绘制的特色国旗。
 /// 菜单栏、弹窗、详情和设置预览共用同一份绘制，比例与细节完全一致。
-enum CountryFlagArtworkStyle: Sendable {
+enum CountryFlagArtworkStyle: Hashable, Sendable {
     /// 12×9 的像素马赛克，四角削去一格，形成像素画的阶梯边缘。
     case pixel
     /// 印在暖白哑光纸上的国旗贴纸，右下角折起，露出纸背与折痕。
@@ -18,6 +18,8 @@ enum CountryFlagArtworkStyle: Sendable {
     case retroTV
     /// 暖白竖向拍立得相纸，上部嵌微光泽方形旗面，宽底边印制微缩国家代码。
     case polaroid
+    /// 逐像素渲染的材质国旗（液态玻璃、景泰蓝、孔版印刷、磨砂亚克力、厚涂油画）。
+    case material(CountryFlagMaterial)
 
     /// 宽高比（宽 / 高）。
     var aspectRatio: CGFloat {
@@ -27,6 +29,7 @@ enum CountryFlagArtworkStyle: Sendable {
         case .filmFrame, .boardingTag: 24.0 / 18.0
         case .vinylRecord, .retroTV: 26.0 / 18.0
         case .polaroid: 16.0 / 18.0
+        case .material: 24.0 / 18.0
         }
     }
 
@@ -68,6 +71,7 @@ struct CountryFlagArtworkView: View {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(style == .pixel ? .none : .high)
+                .accessibilityHidden(true)
                 .frame(width: displayWidth, height: height)
         } else {
             Text(CountryFlag.normalizedCode(countryCode) ?? "◎")
@@ -118,8 +122,16 @@ enum CountryFlagArtworkFactory {
                 case .vinylRecord: drawVinylRecord(flag: flag, code: code, in: rect)
                 case .retroTV: drawRetroTV(flag: flag, code: code, in: rect)
                 case .polaroid: drawPolaroid(flag: flag, code: code, in: rect)
-                case .pixel, .foldedSticker: break
+                case .pixel, .foldedSticker, .material: break
                 }
+                return true
+            }
+            image.isTemplate = false
+            return image
+        case .material(let material):
+            let flag = CountryFlag.gradientImage(for: code) ?? CountryFlag.squareImage(for: code)
+            let image = NSImage(size: size, flipped: false) { rect in
+                drawMaterial(material, flag: flag, code: code, in: rect)
                 return true
             }
             image.isTemplate = false
@@ -132,12 +144,12 @@ enum CountryFlagArtworkFactory {
         let canvas: NSSize = switch style {
         case .polaroid: NSSize(width: 16, height: 18)
         case .pixel: NSSize(width: 18, height: 18)
-        case .foldedSticker, .filmFrame, .boardingTag: NSSize(width: 24, height: 18)
+        case .foldedSticker, .filmFrame, .boardingTag, .material: NSSize(width: 24, height: 18)
         case .vinylRecord, .retroTV: NSSize(width: 26, height: 18)
         }
         let flagSize: NSSize = switch style {
         case .pixel: NSSize(width: 18, height: 13.5)
-        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid: canvas
+        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid, .material: canvas
         }
         guard let flag = image(for: countryCode, style: style, size: flagSize) else { return nil }
         let image = NSImage(size: canvas, flipped: false) { _ in
@@ -157,6 +169,28 @@ enum CountryFlagArtworkFactory {
         }
         image.isTemplate = false
         return image
+    }
+
+    // MARK: 材质国旗
+
+    /// 按当前上下文的实际像素尺寸取缓存位图；首次出现的尺寸才逐像素渲染一次。
+    private static func drawMaterial(_ material: CountryFlagMaterial, flag: NSImage?, code: String, in rect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let device = context.convertToDeviceSpace(rect).standardized
+        let pixelWidth = max(1, Int(device.width.rounded()))
+        let pixelHeight = max(1, Int(device.height.rounded()))
+        guard let bitmap = CountryFlagMaterialCache.shared.image(
+            material: material, code: code, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+            render: {
+                CountryFlagMaterialRenderer.render(
+                    material, flag: flag, seed: code, pixelWidth: pixelWidth, pixelHeight: pixelHeight
+                )
+            }
+        ) else { return }
+        context.saveGState()
+        context.interpolationQuality = .high
+        context.draw(bitmap, in: rect)
+        context.restoreGState()
     }
 
     // MARK: 像素国旗
@@ -956,5 +990,36 @@ enum CountryFlagArtworkFactory {
         NSColor(calibratedRed: 0.35, green: 0.31, blue: 0.26, alpha: 0.44).setStroke()
         cardPath.lineWidth = max(0.45, 0.5 * s)
         cardPath.stroke()
+    }
+}
+
+/// 材质国旗的位图缓存：键为材质、国家与像素尺寸，超过上限时整体清空。
+final class CountryFlagMaterialCache: @unchecked Sendable {
+    static let shared = CountryFlagMaterialCache()
+
+    private let lock = NSLock()
+    private var images: [String: CGImage] = [:]
+    private let limit = 160
+
+    func image(
+        material: CountryFlagMaterial,
+        code: String,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        render: () -> CGImage?
+    ) -> CGImage? {
+        let key = "\(material.rawValue)/\(code)/\(pixelWidth)x\(pixelHeight)"
+        lock.lock()
+        if let cached = images[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        guard let rendered = render() else { return nil }
+        lock.lock()
+        if images.count >= limit { images.removeAll(keepingCapacity: true) }
+        images[key] = rendered
+        lock.unlock()
+        return rendered
     }
 }

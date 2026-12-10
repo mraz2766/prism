@@ -120,6 +120,11 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case vinylRecord
     case retroTV
     case polaroid
+    case liquidGlass
+    case cloisonneEnamel
+    case risograph
+    case frostedAcrylic
+    case impastoOil
     case capsule
     case code
     case codeStamp
@@ -138,9 +143,48 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .vinylRecord: String(localized: "Vinyl record")
         case .retroTV: String(localized: "Retro TV")
         case .polaroid: String(localized: "Polaroid")
+        case .liquidGlass: String(localized: "Liquid glass")
+        case .cloisonneEnamel: String(localized: "Cloisonné enamel")
+        case .risograph: String(localized: "Risograph print")
+        case .frostedAcrylic: String(localized: "Frosted acrylic")
+        case .impastoOil: String(localized: "Impasto oil")
         case .capsule: String(localized: "Flag capsule")
         case .code: String(localized: "Flag color code")
         case .codeStamp: String(localized: "Code stamp")
+        }
+    }
+
+    /// 设置页中展示的一句话简介。
+    var summary: String {
+        switch self {
+        case .cartoon: String(localized: "Hand-drawn flag on a pole.")
+        case .gradient: String(localized: "Rounded flag with a soft sheen.")
+        case .square: String(localized: "Square flag with rounded corners.")
+        case .pixel: String(localized: "12×9 pixel mosaic with stepped corners.")
+        case .foldedSticker: String(localized: "Matte paper sticker with a peeled corner.")
+        case .filmFrame: String(localized: "Slide mounted on a 35mm film strip.")
+        case .boardingTag: String(localized: "Airline tag printed with the flag.")
+        case .vinylRecord: String(localized: "Record sleeve with a vinyl disc peeking out.")
+        case .retroTV: String(localized: "CRT television with glowing scanlines.")
+        case .polaroid: String(localized: "Instant photo with the country code on its chin.")
+        case .liquidGlass: String(localized: "Refractive glass with caustic light and a crescent highlight.")
+        case .cloisonneEnamel: String(localized: "Enamel colors framed by gilded cloisonné wires.")
+        case .risograph: String(localized: "Five spot inks overprinted slightly off register.")
+        case .frostedAcrylic: String(localized: "Frosted block with a translucent edge in the flag's colors.")
+        case .impastoOil: String(localized: "Thick oil brushstrokes on linen canvas.")
+        case .capsule: String(localized: "Flag and country code in one capsule.")
+        case .code: String(localized: "Country code with a flag-color band.")
+        case .codeStamp: String(localized: "Country code pressed as an ink stamp.")
+        }
+    }
+
+    /// 设置页的风格分组。
+    var family: CountryFlagStyleFamily {
+        switch self {
+        case .cartoon, .gradient, .square, .pixel: .classic
+        case .foldedSticker, .filmFrame, .boardingTag, .vinylRecord, .retroTV, .polaroid: .objects
+        case .liquidGlass, .cloisonneEnamel, .risograph, .frostedAcrylic, .impastoOil: .materials
+        case .capsule, .code, .codeStamp: .badges
         }
     }
 
@@ -154,8 +198,44 @@ enum CountryFlagStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .vinylRecord: .vinylRecord
         case .retroTV: .retroTV
         case .polaroid: .polaroid
+        case .liquidGlass: .material(.liquidGlass)
+        case .cloisonneEnamel: .material(.cloisonneEnamel)
+        case .risograph: .material(.risograph)
+        case .frostedAcrylic: .material(.frostedAcrylic)
+        case .impastoOil: .material(.impastoOil)
         default: nil
         }
+    }
+}
+
+enum CountryFlagStyleFamily: String, CaseIterable, Identifiable, Sendable {
+    case classic
+    case objects
+    case materials
+    case badges
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .classic: String(localized: "Classic flags")
+        case .objects: String(localized: "Crafted objects")
+        case .materials: String(localized: "Material textures")
+        case .badges: String(localized: "Code badges")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .classic: "flag"
+        case .objects: "shippingbox"
+        case .materials: "paintbrush.pointed"
+        case .badges: "textformat.abc"
+        }
+    }
+
+    var styles: [CountryFlagStyle] {
+        CountryFlagStyle.allCases.filter { $0.family == self }
     }
 }
 
