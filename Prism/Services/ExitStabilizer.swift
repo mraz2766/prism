@@ -45,8 +45,10 @@ struct ExitStabilizer: Sendable {
             return hadPending ? .cancelled : .unchanged
         }
 
+        // 实时探针通常不提供路由模式。同一探测来源的 IP 轮换无需等待重复地址。
+        let sameProbe = observation.source != .unknown && observation.source == currentInfo.exitSource
         if currentInfo.routeMode == observation.routeMode,
-           observation.routeMode != .unknown {
+           observation.routeMode != .unknown || sameProbe {
             resetPending()
             return .confirmed(observation)
         }

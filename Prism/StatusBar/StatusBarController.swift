@@ -201,14 +201,23 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
         let toolTip: String
         let accessibilityLabel: String
+        let statusDescription: String
+        switch status {
+        case .stale(_, let failure), .failed(let failure):
+            statusDescription = "\(status.shortLabel) · \(failure.userDescription)"
+        case .locationUnavailable(_, let failure):
+            statusDescription = "\(status.shortLabel) · \(failure.locationDescription)"
+        default:
+            statusDescription = status.shortLabel
+        }
         if let info = status.info {
             let guardNote = environment.isOutsideExpectedRegion
                 ? " · \(String(localized: "Outside expected region"))" : ""
-            toolTip = "\(status.shortLabel) · \(Self.summary(of: info, cityLocalizer: environment.cityLocalizer))\(guardNote)"
-            accessibilityLabel = "\(status.shortLabel), \(info.location.localizedCountry())\(guardNote)"
+            toolTip = "\(statusDescription) · \(Self.summary(of: info, cityLocalizer: environment.cityLocalizer))\(guardNote)"
+            accessibilityLabel = "\(statusDescription), \(info.location.localizedCountry())\(guardNote)"
         } else {
-            toolTip = status.shortLabel
-            accessibilityLabel = status.shortLabel
+            toolTip = statusDescription
+            accessibilityLabel = statusDescription
         }
 
         let effectiveAppearanceName = button.effectiveAppearance.name

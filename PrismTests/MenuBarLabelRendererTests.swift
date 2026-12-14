@@ -238,6 +238,20 @@ final class MenuBarLabelRendererTests: XCTestCase {
         XCTAssertEqual(value, MenuBarPresentation(title: "CN", indicator: .flag(countryCode: "CN"), badge: .confirming))
     }
 
+    func testProbeTimeoutMarksRetainedFlagUntilRecovery() {
+        for mode in [MenuBarDisplayMode.flagOnly, .flagAndCode, .flagAndCity, .custom] {
+            func render(_ status: NetworkStatus) -> MenuBarPresentation {
+                MenuBarLabelRenderer.presentation(
+                    status: status, mode: mode, flagStyle: .gradient, customTemplate: "{flag} {code}"
+                )
+            }
+            let stale = render(.stale(.preview, reason: .timeout))
+            XCTAssertEqual(stale.indicator, .flag(countryCode: "CN"))
+            XCTAssertEqual(stale.badge, .stale)
+            XCTAssertNil(render(.online(.preview)).badge)
+        }
+    }
+
     func testCodeOnlyModeStillPrefixesStatusGlyph() {
         let value = MenuBarLabelRenderer.presentation(
             status: .stale(.preview, reason: .timeout),

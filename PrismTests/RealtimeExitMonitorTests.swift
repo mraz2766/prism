@@ -21,6 +21,27 @@ final class RealtimeExitMonitorTests: XCTestCase {
         XCTAssertEqual(status.info?.addresses.ipv4, "203.0.113.50")
     }
 
+    func testRotatingAddressesOnSameProbeUpdateFlagWithoutRepeatedIP() async {
+        let harness = makeHarness(cached: routedInfo(ip: "203.0.113.10", route: .unknown))
+        let changes = [
+            observation(ip: "203.0.113.11", route: .unknown, geo: geoResult(country: "JP", region: "Tokyo", city: "Tokyo")),
+            observation(ip: "203.0.113.12", route: .unknown, geo: geoResult(country: "US", region: "California", city: "San Jose"))
+        ]
+        let monitor = RealtimeExitMonitor(
+            probe: SequenceObservationProbe(observations: changes), lookupService: harness.lookup
+        )
+        for (change, country) in zip(changes, ["JP", "US"]) {
+            await monitor.pollNow()
+            let status = await harness.lookup.snapshot()
+            XCTAssertEqual(status.info?.addresses, change.addresses)
+            let label = MenuBarLabelRenderer.presentation(
+                status: status, mode: .flagOnly, flagStyle: .gradient, customTemplate: ""
+            )
+            XCTAssertEqual(label.indicator, .flag(countryCode: country))
+            XCTAssertNil(label.badge)
+        }
+    }
+
     func testMetadataRefreshUsesExactUnchangedObservation() async throws {
         let cached = routedInfo(ip: "203.0.113.10", route: .proxy)
         let harness = makeHarness(cached: cached)

@@ -248,7 +248,10 @@ actor RealtimeExitMonitor {
                 boost()
                 await lookupService.markVerifying(candidate)
             case .confirmed(let confirmed):
-                boost()
+                // 地址持续轮换时，避免每次成功都延长高频探测。
+                if currentInfo?.exitSource != confirmed.source || currentInfo?.routeMode != confirmed.routeMode {
+                    boost()
+                }
                 logger.info("Confirmed a changed public exit address")
                 _ = await lookupService.refresh(observation: confirmed, respectRetryBackoff: !showLoading)
             }

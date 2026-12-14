@@ -143,7 +143,8 @@ enum MenuBarLabelRenderer {
     static func badge(for status: NetworkStatus) -> MenuBarStatusBadge? {
         switch status {
         case .loading, .verifying: .confirming
-        case .online, .locating, .locationUnavailable, .stale, .offline, .idle, .failed: nil
+        case .stale: .stale
+        case .online, .locating, .locationUnavailable, .offline, .idle, .failed: nil
         }
     }
 

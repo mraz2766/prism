@@ -85,7 +85,9 @@ final class ExitStabilizerTests: XCTestCase {
             source: .overseasIPv4,
             routeMode: .unknown
         )
-        XCTAssertEqual(stabilizer.evaluate(other, currentInfo: current), .pending(other))
+        XCTAssertEqual(stabilizer.evaluate(other, currentInfo: current), .confirmed(other))
+        let fallback = observation(ip: "198.51.100.30", route: .direct)
+        XCTAssertEqual(stabilizer.evaluate(fallback, currentInfo: current), .pending(fallback))
         XCTAssertEqual(stabilizer.evaluate(degraded, currentInfo: current), .cancelled)
     }
 
