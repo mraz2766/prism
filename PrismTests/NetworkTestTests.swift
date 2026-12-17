@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import Prism
 
@@ -338,6 +339,29 @@ final class NetworkTestViewModelTests: XCTestCase {
         XCTAssertEqual(model.httpAddresses, reference)
         model.observedExitChanged(.init(ipv4: reference.ipv4, ipv6: "2606:4700:4700::1001"))
         XCTAssertEqual(model.phase, .invalidated)
+    }
+
+    func testSTUNUsesIPv4OnlyForConfirmedMissingIPv6Routes() {
+        let host = "stun.example.com"
+        let ip = IPv4Address("198.18.0.17")
+        XCTAssertEqual(STUNEndpoint.select(host: host, ipv4: ip, ipv6RouteErrors: [EHOSTUNREACH, ENETUNREACH]), "198.18.0.17")
+        for errors: [Int32] in [[], [0], [ENETUNREACH, 0], [EACCES]] {
+            XCTAssertEqual(STUNEndpoint.select(host: host, ipv4: ip, ipv6RouteErrors: errors), host)
+        }
+        XCTAssertEqual(STUNEndpoint.select(host: host, ipv4: nil, ipv6RouteErrors: [EHOSTUNREACH]), host)
+    }
+
+    func testIncompleteICEOnlyShowsPartialResultsForPublicCandidates() async {
+        for address in ["8.8.8.8", "192.168.1.1"] {
+            let report = WebRTCReport(candidates: [
+                ICECandidate(address: address, kind: "srflx", transport: "udp")
+            ], outcome: .timedOut)
+            let model = NetworkTestViewModel(probe: RecordingLatencyProbe(), rtc: StaticRTCProbe(report: report))
+            await model.start(httpAddresses: IPAddressSet(ipv4: "8.8.8.8", ipv6: nil)).value
+            XCTAssertEqual(model.webRTCAssessment, .inconclusive)
+            let presentation = WebRTCStatusPresentation(model: model, accent: .blue)
+            XCTAssertEqual(presentation.label, address == "8.8.8.8" ? String(localized: "Partial results") : String(localized: "Check timed out"))
+        }
     }
 
     func testCancelledWebKitCollectionFinishesPromptly() async {

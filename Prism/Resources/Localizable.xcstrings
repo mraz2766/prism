@@ -78,6 +78,8 @@
     "Test again" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"请重新检测"}}}},
     "Checking…" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"检测中…"}}}},
     "Check unavailable" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"暂无法检测"}}}},
+    "Partial results" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"部分结果"}}}},
+    "WebRTC found public addresses, but ICE gathering did not finish. Other exits may be missing." : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"WebRTC 已获取公网地址，但 ICE 收集未完成，可能还有其他出口未显示。"}}}},
     "Check timed out" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"检测超时"}}}},
     "Exits differ" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"出口不一致"}}}},
     "Exits match" : {"localizations":{"zh-Hans":{"stringUnit":{"state":"translated","value":"出口一致"}}}},

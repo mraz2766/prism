@@ -628,6 +628,11 @@ struct WebRTCStatusPresentation {
             color = .secondary
             symbol = "questionmark.circle"
             description = String(localized: "WebKit could not run WebRTC ICE gathering.")
+        case .timedOut where !model.evaluatedWebRTCCandidates.isEmpty:
+            label = String(localized: "Partial results")
+            color = .orange
+            symbol = "exclamationmark.triangle"
+            description = String(localized: "WebRTC found public addresses, but ICE gathering did not finish. Other exits may be missing.")
         case .timedOut:
             label = String(localized: "Check timed out")
             color = .secondary
